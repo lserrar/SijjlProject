@@ -5441,39 +5441,20 @@ async def seed_data():
     # descriptive slug from (number, first meaningful words of title) and
     # store it on `slug`. Existing routes keep working via _resolve_blog_slug
     # which issues a 301 from old id → new slug.
+    # v15o: recompute every slug with whole-word cut; previous slugs kept in legacy_slugs (301).
     try:
-        import re as _re_slug
-        import unicodedata as _ud
-        def _slugify(txt: str, max_words: int = 6) -> str:
-            if not txt:
-                return ''
-            # Strip diacritics (ʿAmr → Amr, Ṣadrā → Sadra)
-            s = _ud.normalize('NFKD', txt)
-            s = ''.join(c for c in s if not _ud.combining(c))
-            s = s.lower()
-            # Keep alphanumerics and spaces only
-            s = _re_slug.sub(r'[^a-z0-9\s-]', ' ', s)
-            s = _re_slug.sub(r'\s+', '-', s).strip('-')
-            words = [w for w in s.split('-') if w and len(w) > 1]
-            return '-'.join(words[:max_words])
-
         v15n_updates = 0
-        async for a in db.blog_articles.find({}, {'_id': 1, 'id': 1, 'slug': 1, 'title': 1, 'number': 1}):
-            existing_slug = a.get('slug')
-            # Skip if already has a REAL slug (not equal to id)
-            if existing_slug and existing_slug != a.get('id'):
+        async for a in db.blog_articles.find({}, {'_id': 1, 'id': 1, 'slug': 1, 'title': 1, 'number': 1, 'hook': 1}):
+            new_slug = _blog_slugify(a.get('title') or a.get('hook') or '', a.get('number'), a.get('id'))
+            old_slug = a.get('slug')
+            if old_slug == new_slug:
                 continue
-            num = a.get('number')
-            base = _slugify(a.get('title') or '')
-            if not base:
-                continue
-            new_slug = f"sijill-times-{num}-{base}" if num else base
-            await db.blog_articles.update_one(
-                {'_id': a['_id']},
-                {'$set': {'slug': new_slug}},
-            )
+            update = {'$set': {'slug': new_slug}}
+            if old_slug and old_slug != a.get('id'):
+                update['$addToSet'] = {'legacy_slugs': old_slug}
+            await db.blog_articles.update_one({'_id': a['_id']}, update)
             v15n_updates += 1
-        logger.info(f"Migration v15n: generated descriptive slugs on {v15n_updates} blog article(s)")
+        logger.info(f"Migration v15n/o: generated descriptive slugs on {v15n_updates} blog article(s)")
     except Exception as e:
         logger.warning(f"Migration v15n failed: {e}", exc_info=True)
     # ─── End Migration v15n ────────────────────────────────────────────────
@@ -9970,6 +9951,32 @@ async def get_manifest(request: Request):
 
 # ── Blog Parser & API ──────────────────────────────────────────────────────
 
+_SLUG_STOPWORDS = {
+    'de', 'du', 'des', 'la', 'le', 'les', 'et', 'en', 'au', 'aux', 'un', 'une', 'son', 'sa', 'ses',
+    'sur', 'par', 'pour', 'dans', 'avec', 'il', 'elle', 'ils', 'qui', 'que', 'ou', 'est', 'ce', 'se', 'ne',
+}
+
+def _blog_slugify(title: str, number=None, fallback_id: str = '', max_len: int = 60) -> str:
+    """Descriptive slug from the first sentence, cut on the last whole word ≤ max_len."""
+    import unicodedata as _ud
+    s = re.sub(r'(\d)[\s\u2009\u202f\u00a0]+(\d)', r'\1\2', title or '')
+    s = _ud.normalize('NFKD', s)
+    s = ''.join(c for c in s if not _ud.combining(c)).lower()
+    first = re.split(r'[.!?;:]\s', s, maxsplit=1)[0]
+    words = [w for w in re.sub(r'[^a-z0-9]+', ' ', first).split() if len(w) > 1 or w.isdigit()]
+    kept = []
+    for w in words:
+        if len('-'.join(kept + [w])) > max_len:
+            break
+        kept.append(w)
+    while kept and kept[-1] in _SLUG_STOPWORDS:
+        kept.pop()
+    base = '-'.join(kept)
+    if number:
+        return f"sijill-times-{number}-{base}" if base else f"sijill-times-{number}"
+    return base or fallback_id
+
+
 def parse_blog_docx(file_bytes: bytes, file_key: str) -> dict:
     """Parse a Sijill Times blog article .docx into structured data."""
     from docx import Document
@@ -10099,6 +10106,7 @@ def parse_blog_docx(file_bytes: bytes, file_key: str) -> dict:
 
     return {
         'id': article_id,
+        'slug': _blog_slugify(title, number, article_id),
         'series': 'Le monde en…',
         'series_subtitle': 'Chroniques de la civilisation islamique',
         'number': number,
@@ -10216,7 +10224,7 @@ async def public_list_blog():
     """Public: list active blog articles (free access)."""
     articles = await db.blog_articles.find(
         {'is_active': True},
-        {'_id': 0, 'id': 1, 'series': 1, 'number': 1, 'date_ah': 1, 'date_ce': 1, 'epoch': 1,
+        {'_id': 0, 'id': 1, 'slug': 1, 'series': 1, 'number': 1, 'date_ah': 1, 'date_ce': 1, 'epoch': 1,
          'subtitle': 1, 'title': 1, 'tags': 1, 'author': 1, 'seo_description': 1, 'published_at': 1}
     ).sort('number', 1).to_list(200)
     return articles
@@ -10226,7 +10234,7 @@ async def public_list_blog():
 async def public_get_blog(article_id: str):
     """Public: get a single blog article (free access, full content)."""
     article = await db.blog_articles.find_one(
-        {'id': article_id, 'is_active': True},
+        {'$or': [{'id': article_id}, {'slug': article_id}, {'legacy_slugs': article_id}], 'is_active': True},
         {'_id': 0}
     )
     if not article:
@@ -13451,12 +13459,26 @@ def _wrap_text(draw, text: str, font, max_w: int):
     lines.append(cur)
     return lines
 
-@app.get("/api/og-image")
+@app.api_route("/api/og-image", methods=["GET", "HEAD"])
 async def og_image(title: str = "Sijill Project", subtitle: str = ""):
     """Generate a 1200×630 OpenGraph card. Cached per (title, subtitle)."""
+    return Response(content=_render_og_png(title, subtitle), media_type="image/png",
+                    headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.api_route("/api/site/og-default.png", methods=["GET", "HEAD"])
+async def og_default_png():
+    """Default site-wide og:image (static pages + 404)."""
+    data = _render_og_png("Comprendre, transmettre, penser la pluralité des savoirs islamiques",
+                          "7 cursus · cours audio · bibliographies académiques")
+    return Response(content=data, media_type="image/png",
+                    headers={"Cache-Control": "public, max-age=86400"})
+
+
+def _render_og_png(title: str, subtitle: str) -> bytes:
     key = (title[:200], subtitle[:200])
     if key in _OG_IMAGE_CACHE:
-        return Response(content=_OG_IMAGE_CACHE[key], media_type="image/png")
+        return _OG_IMAGE_CACHE[key]
 
     from PIL import Image, ImageDraw
     import io as _io
@@ -13497,10 +13519,10 @@ async def og_image(title: str = "Sijill Project", subtitle: str = ""):
     if len(_OG_IMAGE_CACHE) > 200:
         _OG_IMAGE_CACHE.clear()
     _OG_IMAGE_CACHE[key] = data
-    return Response(content=data, media_type="image/png")
+    return data
 
 # ─── robots.txt ──────────────────────────────────────────────────────────────
-@app.get("/api/site/robots.txt")
+@app.api_route("/api/site/robots.txt", methods=["GET", "HEAD"])
 async def robots_txt():
     # Sitemap is served at /sitemap.xml (via nginx) which proxies to /api/site/sitemap.xml.
     # Members-only paths and the raw API are excluded from indexing (they still work,
@@ -13516,7 +13538,7 @@ Sitemap: https://sijillproject.com/sitemap.xml
     return Response(content=content, media_type="text/plain")
 
 # ─── sitemap.xml ─────────────────────────────────────────────────────────────
-@app.get("/api/site/sitemap.xml")
+@app.api_route("/api/site/sitemap.xml", methods=["GET", "HEAD"])
 async def sitemap_xml():
     """Dynamic sitemap with real <lastmod> (no priority/changefreq — Google ignores them).
     Static + dynamic pages (cours, articles, intervenants) are all listed."""
@@ -13593,85 +13615,93 @@ SEO_BASE = "https://sijillproject.com"
 SEO_DEFAULT_OG_IMAGE = f"{SEO_BASE}/api/site/og-default.png"
 
 PUBLIC_PAGE_SEO = {
-    # path -> dict(title, description, h1, h2s, narrative, links)
+    # path -> dict(title, description, h1, h2s, narrative, links) — mirrors the visible React page.
     "": {
         "title": "Sijill Project — Plateforme académique · Sciences islamiques",
-        "description": "Cours audio, chroniques, bibliographies académiques en philosophie, droit, théologie, littérature et spiritualité musulmane. Accès par cursus gradués.",
-        "h1": "Sijill Project, l'école académique des sciences islamiques en français",
-        "h2s": ["Des cursus pensés par des universitaires", "Audio, bibliographie, texte : trois lectures par cours", "Un sijill vivant, enrichi chaque mois"],
-        "narrative": "Sijill Project réunit des enseignants, chercheurs et doctorants francophones autour d'un projet rare : offrir à un public lettré un accès ordonné, honnête et sourcé à la pensée islamique. Chaque cursus (falsafa, sciences, droit, littérature, mystique) est bâti sur des épisodes audio courts, une bibliographie sélective en PDF, un contexte historique et un script téléchargeable. Les intervenants sont nommés, les sources tracées.",
-        "links": [("Découvrir les cursus", "/cursus"), ("Catalogue des cours", "/catalogue"), ("Nos intervenants", "/intervenants"), ("Sijill Times — chroniques", "/blog"), ("Tarification", "/tarification"), ("À propos", "/a-propos")],
+        "description": "Plateforme académique : 7 cursus en philosophie, théologie, droit, littérature et histoire de la mystique islamique. Plus de 100 épisodes audio par les meilleurs spécialistes.",
+        "h1": "Comprendre, transmettre, penser la pluralité des savoirs islamiques",
+        "h2s": ["Les grandes voies du savoir islamique", "Histoire du monde islamique"],
+        "narrative": "Plateforme académique. Des parcours structurés en philosophie, théologie, droit, littérature et histoire de la mystique islamique. Plus de 100 épisodes audio par les meilleurs spécialistes. 7 cursus, 24 cours, plus de 100 épisodes, plus de 50 heures. « L'histoire consiste à méditer, à rechercher la vérité, à expliquer les causes et les origines des événements. Elle prend ainsi racine dans la philosophie, dont elle doit être comptée comme une branche. » — Ibn Khaldûn (al-Muqaddima). 7 cursus disponibles : choisissez votre parcours d'étude.",
+        "links": [("Explorer les cursus", "/cursus"), ("Catalogue de lancement", "/catalogue"), ("Nos intervenants", "/intervenants"), ("Sijill Times", "/blog"), ("Tarification", "/tarification"), ("À propos", "/a-propos")],
     },
     "cursus": {
-        "title": "Nos cursus — Sijill Project",
-        "description": "Cinq parcours académiques en sciences islamiques : philosophie (falsafa), sciences, droit musulman, littérature, mystique. Chaque cursus se construit par vagues successives.",
-        "h1": "Les cursus Sijill Project",
-        "h2s": ["Falsafa — la philosophie en terres d'islam", "Droit musulman", "Sciences, littérature, mystique"],
-        "narrative": "Sijill Project se construit par vagues successives. Chaque cursus s'enrichit au fil des mois, au rythme des contributions de nos intervenants académiques. Ce que vous découvrez aujourd'hui est la première vague — d'autres suivront, portées par des universitaires qui ont choisi de confier leur pédagogie à Sijill.",
-        "links": [("Catalogue détaillé", "/catalogue"), ("Intervenants académiques", "/intervenants"), ("Accueil Sijill", "/")],
+        "title": "Les 7 cursus — Sijill Project",
+        "description": "7 cursus thématiques : histoire, théologie et droit, sciences islamiques, arts-littérature-sciences, falsafa, mystique et pensées arabes non islamiques.",
+        "h1": "Les grandes voies du savoir islamique",
+        "h2s": [
+            "A — Histoire du monde islamique",
+            "B — Théologie et Droit",
+            "C — Sciences islamiques et transmission",
+            "D — Arts, Littérature et Sciences",
+            "E — La Falsafa et son héritage",
+            "F — La Mystique islamique",
+            "G — Pensées arabes non islamiques",
+        ],
+        "narrative": "Notre ambition. Notre ambition est de bâtir une vision large et rigoureuse de la pluralité des savoirs islamiques classiques, à travers 7 cursus thématiques couvrant la philosophie, la théologie, l'histoire, les sciences, les arts, la mystique et les pensées arabes non islamiques. Le catalogue complet est en cours de construction. Découvrez notre catalogue de lancement dans la page Catalogue.",
+        "links": [("Catalogue", "/catalogue"), ("Nos intervenants", "/intervenants"), ("Accueil", "/")],
     },
     "catalogue": {
-        "title": "Catalogue des cours — Sijill Project",
-        "description": "Tous les cours Sijill actuellement disponibles : philosophie (Al-Kindī, Al-Fārābī, Avicenne), droit, soufisme, sciences naturelles. Audio, bibliographie, scripts téléchargeables.",
-        "h1": "Catalogue Sijill Project",
-        "h2s": ["Cours audio en accès par cursus", "Chaque cours = audio + contexte + bibliographie + script"],
-        "narrative": "Le catalogue Sijill rassemble l'ensemble des cours disponibles au sein des cinq cursus. Chaque cours se compose d'épisodes audio courts, d'un contexte historique rédigé, d'une bibliographie académique sélective (téléchargeable en PDF) et d'un script écrit. Les cours sont progressivement ajoutés — nos intervenants travaillent à leur rythme.",
-        "links": [("Cursus et modules", "/cursus"), ("Intervenants", "/intervenants"), ("Tarification", "/tarification")],
+        "title": "Catalogue de lancement — Sijill Project",
+        "description": "Catalogue de lancement Sijill Project : les cours de la première vague, couvrant les 7 cursus. Audio, bibliographies académiques et scripts.",
+        "h1": "Catalogue de lancement",
+        "h2s": [],
+        "narrative": "Première vague — Mai 2026. Sijill Project se construit par vagues successives. Chaque cursus s'enrichit au fil des mois, au rythme des contributions de nos intervenants académiques. Ce que vous découvrez ici est la première vague — d'autres suivront. Les cours sélectionnés pour le lancement couvrent les sept cursus. Le catalogue complet, en cours de production, est consultable depuis la page Cursus.",
+        "links": [("Cursus", "/cursus"), ("Nos intervenants", "/intervenants"), ("Tarification", "/tarification")],
     },
     "intervenants": {
-        "title": "Intervenants académiques — Sijill Project",
-        "description": "Les universitaires, chercheurs et enseignants qui confient leur pédagogie à Sijill Project : philosophie, droit, soufisme, littérature.",
-        "h1": "Intervenants académiques",
-        "h2s": ["Universitaires et chercheurs", "Un choix pédagogique"],
-        "narrative": "Chaque cours Sijill est confié à un enseignant universitaire ou chercheur identifié. Nous publions leur nom, leur rattachement, leur bibliographie recommandée — rien d'anonyme, rien de tiré d'internet. C'est ce qui fait la différence entre Sijill et une compilation de contenus en ligne.",
-        "links": [("Catalogue des cours", "/catalogue"), ("Les cursus", "/cursus"), ("À propos de Sijill", "/a-propos")],
+        "title": "Nos intervenants — Sijill Project",
+        "description": "Académiciens et chercheurs : chaque cours de Sijill Project est confié à un·e spécialiste reconnu·e de son domaine.",
+        "h1": "Nos intervenants",
+        "h2s": [],
+        "narrative": "Académiciens et chercheurs. Chaque cours de Sijill Project est confié à un·e spécialiste reconnu·e de son domaine. Universitaires, chercheurs et chercheuses apportent leur expertise pour transmettre la richesse des savoirs islamiques classiques.",
+        "links": [("Catalogue", "/catalogue"), ("Cursus", "/cursus"), ("À propos", "/a-propos")],
     },
     "blog": {
-        "title": "Sijill Times — Chroniques académiques",
-        "description": "Chroniques courtes et sourcées sur l'histoire intellectuelle de l'islam : Bagdad, Cordoue, Fès, Boukhara, Ispahan. Publiées périodiquement par Sijill Project.",
-        "h1": "Sijill Times — chroniques d'histoire intellectuelle",
-        "h2s": ["Des chroniques courtes et sourcées", "Une entrée par capitale, par siècle, par œuvre"],
-        "narrative": "Sijill Times est le journal d'histoire intellectuelle de Sijill Project. Chaque chronique est une porte d'entrée vers un siècle, une ville, une œuvre ou un personnage de la tradition islamique. Nous privilégions les sources primaires et la précision historique sur la vulgarisation facile.",
-        "links": [("Accueil Sijill", "/"), ("Catalogue des cours", "/catalogue"), ("Intervenants", "/intervenants")],
+        "title": "Sijill Times — Le monde en… · Chroniques de la civilisation islamique",
+        "description": "Sijill Times, en accès libre : chaque numéro explore une année charnière de l'histoire islamique, ses acteurs et ses transformations.",
+        "h1": "Sijill Times",
+        "h2s": ["Le monde en… — Chroniques de la civilisation islamique"],
+        "narrative": "Accès libre. Le monde en… Chroniques de la civilisation islamique. Chaque numéro explore une année charnière de l'histoire islamique, ses acteurs et ses transformations.",
+        "links": [("Accueil", "/"), ("Catalogue", "/catalogue"), ("Cursus", "/cursus")],
     },
     "tarification": {
         "title": "Tarification — Sijill Project",
-        "description": "Abonnement Founder Sijill : 7 €/mois ou 84 €/an. Accès à tous les cursus, scripts et bibliographies. Soutien direct aux intervenants académiques.",
-        "h1": "Tarification Sijill",
-        "h2s": ["Abonnement Founder — 7 €/mois ou 84 €/an", "Pourquoi un abonnement ?"],
-        "narrative": "Sijill Project est financé par ses abonnés Founder. Pas de publicité, pas de sponsor, pas de capture de données : votre abonnement rémunère directement les enseignants qui construisent les cursus et finance l'infrastructure. En retour, vous accédez à l'ensemble du catalogue en cours de construction.",
-        "links": [("Les cursus Sijill", "/cursus"), ("Catalogue des cours", "/catalogue"), ("À propos de Sijill", "/a-propos")],
+        "description": "Choisissez votre formule : accès illimité au catalogue Sijill — vidéos, podcasts, bibliographies, glossaires et frises chronologiques. Engagement 12 mois.",
+        "h1": "Choisissez votre formule",
+        "h2s": [],
+        "narrative": "Abonnements · engagement 12 mois. Accès illimité à l'intégralité du catalogue Sijill — vidéos, podcasts, bibliographies, glossaires et frises chronologiques. Tous nos abonnements engagent sur 12 mois, prélevés mensuellement ou réglés en une fois.",
+        "links": [("Cursus", "/cursus"), ("Catalogue", "/catalogue"), ("À propos", "/a-propos")],
     },
     "a-propos": {
         "title": "À propos — Sijill Project",
-        "description": "Sijill Project est une plateforme académique francophone qui transmet les sciences islamiques dans leur rigueur historique, loin de la vulgarisation et des dérives idéologiques.",
-        "h1": "À propos de Sijill Project",
-        "h2s": ["Une démarche académique", "Un sijill — un registre vivant"],
-        "narrative": "Sijill, en arabe, désigne le registre officiel d'un tribunal ou d'une chancellerie — un lieu où les choses sont écrites avec soin, pour durer. Nous avons choisi ce nom parce qu'il décrit notre ambition : consigner la tradition intellectuelle islamique avec l'exigence des universitaires qui la font vivre, et la mettre à disposition d'un public francophone cultivé.",
-        "links": [("Les cursus", "/cursus"), ("Intervenants", "/intervenants"), ("Tarification", "/tarification")],
+        "description": "Une plateforme académique née d'une conviction : l'histoire intellectuelle du monde islamique constitue l'un des patrimoines les plus riches et les plus féconds de l'humanité.",
+        "h1": "Comprendre, transmettre, penser la pluralité des savoirs islamiques",
+        "h2s": ["Pourquoi Sijill Project ?", "Quatre principes", "Domaines explorés"],
+        "narrative": "Notre identité. Une plateforme académique née d'une conviction : l'histoire intellectuelle du monde islamique constitue l'un des patrimoines les plus riches et les plus féconds de l'humanité. Parce que comprendre les savoirs du monde islamique est essentiel pour comprendre l'histoire globale des idées. Parce qu'il existe aujourd'hui un besoin profond d'accéder à ces héritages autrement que par des récits simplifiés, confessionnels ou polarisés. Parce que ces savoirs continuent d'inspirer des recherches contemporaines en philosophie, théologie, anthropologie, sciences historiques et études comparées.",
+        "links": [("Cursus", "/cursus"), ("Nos intervenants", "/intervenants"), ("Tarification", "/tarification")],
     },
     "mentions-legales": {
         "title": "Mentions légales — Sijill Project",
-        "description": "Informations légales du site sijillproject.com : éditeur, hébergeur, directeur de publication, contact.",
+        "description": "Mentions légales du site Sijill Project : éditeur, directeur de la publication, hébergement, propriété intellectuelle, données personnelles, cookies.",
         "h1": "Mentions légales",
-        "h2s": ["Éditeur du site", "Hébergeur"],
-        "narrative": "Cette page présente les informations légales obligatoires du site sijillproject.com, conformément à la loi française pour la confiance dans l'économie numérique.",
-        "links": [("Politique de confidentialité", "/politique-de-confidentialite"), ("Conditions d'utilisation", "/conditions-utilisation"), ("Accueil", "/")],
+        "h2s": ["Éditeur du site", "Directeur de la publication", "Hébergement", "Propriété intellectuelle", "Données personnelles", "Cookies", "Droit applicable"],
+        "narrative": "Le site Sijill Project est édité par Sijill Project SAS et hébergé par Hostinger International Ltd. Le présent site et ses mentions légales sont régis par le droit français.",
+        "links": [("Politique de confidentialité", "/politique-de-confidentialite"), ("Conditions générales d'utilisation", "/conditions-utilisation"), ("Accueil", "/")],
     },
     "politique-de-confidentialite": {
         "title": "Politique de confidentialité — Sijill Project",
-        "description": "Politique de traitement des données personnelles sur Sijill Project : collecte, usage, conservation, droits des utilisateurs (RGPD).",
+        "description": "Politique de confidentialité de Sijill Project : responsable du traitement, données collectées, finalités, base légale, durée de conservation et droits RGPD.",
         "h1": "Politique de confidentialité",
-        "h2s": ["Données collectées", "Vos droits RGPD"],
-        "narrative": "Sijill Project collecte le minimum de données nécessaire au bon fonctionnement du service d'abonnement et de la plateforme pédagogique. Cette page détaille ce que nous collectons, pourquoi, pour combien de temps, et comment exercer vos droits RGPD.",
-        "links": [("Mentions légales", "/mentions-legales"), ("Conditions d'utilisation", "/conditions-utilisation"), ("Accueil", "/")],
+        "h2s": ["Responsable du traitement", "Données collectées", "Finalités du traitement", "Base légale", "Durée de conservation", "Partage des données", "Vos droits", "Sécurité", "Réclamation"],
+        "narrative": "Vos données ne sont jamais vendues à des tiers. Elles sont conservées pendant la durée de votre inscription sur la plateforme, puis pendant une durée de 3 ans après votre dernière activité. Conformément au RGPD, vous disposez de droits sur vos données personnelles.",
+        "links": [("Mentions légales", "/mentions-legales"), ("Conditions générales d'utilisation", "/conditions-utilisation"), ("Accueil", "/")],
     },
     "conditions-utilisation": {
-        "title": "Conditions d'utilisation — Sijill Project",
-        "description": "Conditions générales d'utilisation du service Sijill Project : accès aux cours, abonnement, droits de propriété intellectuelle, résiliation.",
-        "h1": "Conditions d'utilisation",
-        "h2s": ["Objet du service", "Abonnement et résiliation"],
-        "narrative": "Ce document encadre l'utilisation du service Sijill Project : accès aux contenus pédagogiques, modalités d'abonnement, propriété intellectuelle des cours, droits des abonnés et modalités de résiliation.",
+        "title": "Conditions générales d'utilisation — Sijill Project",
+        "description": "Conditions générales d'utilisation de Sijill Project : accès à la plateforme, inscription, propriété intellectuelle, abonnements et paiements, résiliation.",
+        "h1": "Conditions générales d'utilisation",
+        "h2s": ["Article 1 — Objet", "Article 2 — Accès à la plateforme", "Article 3 — Inscription", "Article 4 — Contenus et propriété intellectuelle", "Article 5 — Abonnements et paiements", "Article 6 — Droit de rétractation", "Article 7 — Responsabilités", "Article 8 — Résiliation", "Article 9 — Modification des CGU"],
+        "narrative": "Les présentes Conditions Générales d'Utilisation (CGU) régissent l'accès et l'utilisation de la plateforme Sijill Project, éditée par Sijill Project SAS. L'accès à certains contenus est libre et gratuit (blog Sijill Times, présentation des cursus).",
         "links": [("Mentions légales", "/mentions-legales"), ("Politique de confidentialité", "/politique-de-confidentialite"), ("Accueil", "/")],
     },
 }
@@ -13821,11 +13851,14 @@ async def _resolve_blog_slug(path_slug: str) -> tuple[str, bool]:
     now = _t.time()
     if now - _BLOG_LEGACY_SLUG_CACHE_AT > 300 or not _BLOG_LEGACY_SLUG_CACHE:
         cache: dict = {}
-        async for a in db.blog_articles.find({}, {"_id": 0, "id": 1, "slug": 1}):
+        async for a in db.blog_articles.find({}, {"_id": 0, "id": 1, "slug": 1, "legacy_slugs": 1}):
             aid = a.get('id')
             aslug = a.get('slug')
-            if aid and aslug and aid != aslug:
-                cache[aid] = aslug
+            if not aslug:
+                continue
+            for old in [aid] + (a.get('legacy_slugs') or []):
+                if old and old != aslug:
+                    cache[old] = aslug
         _BLOG_LEGACY_SLUG_CACHE = cache
         _BLOG_LEGACY_SLUG_CACHE_AT = now
     new_slug = _BLOG_LEGACY_SLUG_CACHE.get(path_slug)
@@ -13950,7 +13983,7 @@ if WEBAPP_DIR.exists():
 
 # SPA catch-all: serve index.html for all non-file /api/site/* routes,
 # but with per-route SEO patching (crawler-visible head + body SEO block).
-@app.get("/api/site/{full_path:path}")
+@app.api_route("/api/site/{full_path:path}", methods=["GET", "HEAD"])
 async def serve_website_spa(full_path: str):
     """Serve the React SPA with per-route SEO patch.
 
@@ -14036,6 +14069,13 @@ async def serve_website_spa(full_path: str):
                     for i, (label, href) in enumerate(meta.get('links') or [])
                 ],
             }]
+        if norm == "blog":
+            arts = await db.blog_articles.find(
+                {"is_active": True}, {"_id": 0, "id": 1, "slug": 1, "title": 1, "number": 1}
+            ).sort("number", 1).to_list(200)
+            meta['links'] = list(meta['links']) + [
+                (a.get('title') or '', f"/blog/{a.get('slug') or a['id']}") for a in arts if a.get('title')
+            ]
         if extra_jsonld:
             meta['json_ld'] = (meta.get('json_ld') or []) + extra_jsonld
         patched = _apply_seo_patch(index_html, norm, meta)

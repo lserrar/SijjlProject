@@ -50,7 +50,7 @@ export default function BlogArticle() {
       <SEO
         title={`${article.title} — Sijill Times #${article.number}`}
         description={article.seo_description || article.hook}
-        path={`/blog/${article.id}`}
+        path={`/blog/${article.slug || article.id}`}
         type="article"
         article={article}
       />
@@ -77,7 +77,7 @@ export default function BlogArticle() {
 
           <ShareButtons
             title={article.title}
-            url={`/blog/${article.id}`}
+            url={`/blog/${article.slug || article.id}`}
             description={article.seo_description}
           />
         </header>

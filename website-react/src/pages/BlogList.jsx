@@ -136,7 +136,7 @@ export default function BlogList() {
           <div className="st-grid">
             {filtered.map((a, i) => (
               <Link
-                to={`/blog/${a.id}`}
+                to={`/blog/${a.slug || a.id}`}
                 key={a.id}
                 className={`st-card ${i === 0 && !hasFilters ? 'st-card--featured' : ''}`}
                 data-testid={`blog-card-${a.id}`}
