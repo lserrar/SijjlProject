@@ -13360,6 +13360,17 @@ app.include_router(api_router)
 WEBSITE_REACT_DIR = Path(__file__).parent.parent / "website-react" / "dist"
 WEBSITE_DIR = Path(__file__).parent.parent / "website"
 
+# ─── Google Search Console domain verification ──────────────────────────────
+# Google requires a specific HTML file at the root. We expose it both via a
+# dedicated route (so it works immediately, before the next React build) AND
+# ship the file in website-react/public/ so it's included in the dist bundle.
+@app.get("/api/site/google023f9e7755d9d005.html")
+async def google_search_console_verify():
+    return Response(
+        content="google-site-verification: google023f9e7755d9d005.html\n",
+        media_type="text/html",
+    )
+
 # ─── robots.txt ──────────────────────────────────────────────────────────────
 @app.get("/api/site/robots.txt")
 async def robots_txt():
