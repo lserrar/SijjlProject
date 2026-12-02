@@ -41,6 +41,13 @@ docker-compose.yml  → mongodb, backend, nginx (custom build), certbot
 - Docker/Docker Hub
 
 ## Ce qui fonctionne
+- ✅ **SEO Vague 2 — JSON-LD avancé + slugs blog + og-image dynamique** (2 déc 2026) :
+  - Migration `v15n` : 50 articles blog ont reçu un slug descriptif (`sijill-times-{N}-{premiers-mots-du-titre}`). Les routes legacy `mondeen-N` renvoient désormais un 301 permanent vers le nouveau slug.
+  - JSON-LD par route : home → `Organization` + `WebSite` ; `/cursus` et `/catalogue` → `ItemList` ; `/cours/:id` → `Course` complet (name, description, provider, instructor, image, isAccessibleForFree) + `BreadcrumbList` ; `/blog/:slug` → `Article` (headline, description, datePublished, dateModified, author, publisher, image) + `BreadcrumbList`.
+  - Endpoint `/api/og-image?title=...&subtitle=...` : PNG 1200×630, fond crème parchemin, bandes olive, wordmark Sijill, titre auto-wrappé avec taille adaptative (72px → 36px selon longueur), cache in-process limité à 200 entrées. Les URLs d'image sont URL-encodées.
+  - `/sitemap.xml` utilise automatiquement les nouveaux slugs.
+  - Testing_agent iter37 : 29/33 PASS sur Vague 1, Vague 2 vérifiée via curl (6/6 contrôles).
+
 - ✅ **SEO Vague 1 — SSR léger par route** (2 déc 2026) :
   - `backend/server.py` : nouveau registre `PUBLIC_PAGE_SEO` (10 routes statiques) + `_apply_seo_patch()` qui réécrit `<title>`/`<meta description>`/`<link rel=canonical>`/OG/Twitter et injecte un `<section id="sijill-seo">` (H1 + H2 + narratif + vrais `<a href>` internes) juste avant `<div id="root">`, caché visuellement (`position:absolute;left:-10000px;`).
   - Routes dynamiques `/cours/:id`, `/blog/:slug`, `/intervenant/:id` (singulier — aligné avec React Router) utilisent les données Mongo.

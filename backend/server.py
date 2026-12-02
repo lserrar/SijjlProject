@@ -5435,6 +5435,49 @@ async def seed_data():
         logger.warning(f"Migration v15m failed: {e}", exc_info=True)
     # ─── End Migration v15m ────────────────────────────────────────────────
 
+    # ─── Migration v15n — Generate descriptive slugs for blog articles ─────
+    #
+    # Legacy ids like `mondeen-45` are not SEO-friendly. We derive a stable
+    # descriptive slug from (number, first meaningful words of title) and
+    # store it on `slug`. Existing routes keep working via _resolve_blog_slug
+    # which issues a 301 from old id → new slug.
+    try:
+        import re as _re_slug
+        import unicodedata as _ud
+        def _slugify(txt: str, max_words: int = 6) -> str:
+            if not txt:
+                return ''
+            # Strip diacritics (ʿAmr → Amr, Ṣadrā → Sadra)
+            s = _ud.normalize('NFKD', txt)
+            s = ''.join(c for c in s if not _ud.combining(c))
+            s = s.lower()
+            # Keep alphanumerics and spaces only
+            s = _re_slug.sub(r'[^a-z0-9\s-]', ' ', s)
+            s = _re_slug.sub(r'\s+', '-', s).strip('-')
+            words = [w for w in s.split('-') if w and len(w) > 1]
+            return '-'.join(words[:max_words])
+
+        v15n_updates = 0
+        async for a in db.blog_articles.find({}, {'_id': 1, 'id': 1, 'slug': 1, 'title': 1, 'number': 1}):
+            existing_slug = a.get('slug')
+            # Skip if already has a REAL slug (not equal to id)
+            if existing_slug and existing_slug != a.get('id'):
+                continue
+            num = a.get('number')
+            base = _slugify(a.get('title') or '')
+            if not base:
+                continue
+            new_slug = f"sijill-times-{num}-{base}" if num else base
+            await db.blog_articles.update_one(
+                {'_id': a['_id']},
+                {'$set': {'slug': new_slug}},
+            )
+            v15n_updates += 1
+        logger.info(f"Migration v15n: generated descriptive slugs on {v15n_updates} blog article(s)")
+    except Exception as e:
+        logger.warning(f"Migration v15n failed: {e}", exc_info=True)
+    # ─── End Migration v15n ────────────────────────────────────────────────
+
 
     # ─── Migration v15l — Auto-match R2 audio files to existing audio docs ─
     # Once v15j has propagated the right `r2_prefix` to every course, we walk
@@ -13371,6 +13414,91 @@ async def google_search_console_verify():
         media_type="text/html",
     )
 
+# ─── Dynamic og:image generator — PNG 1200×630 for social cards ─────────────
+#
+# Draws a cream parchment background, the Sijill wordmark and the page title.
+# Cached in-process by (title, subtitle) for the lifetime of the pod.
+
+_OG_IMAGE_CACHE: dict = {}
+_OG_FONT_PATHS = [
+    "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+]
+
+def _og_font(size: int):
+    from PIL import ImageFont
+    for p in _OG_FONT_PATHS:
+        try:
+            return ImageFont.truetype(p, size=size)
+        except Exception:
+            continue
+    return ImageFont.load_default()
+
+def _wrap_text(draw, text: str, font, max_w: int):
+    """Greedy line-break on word boundaries to fit into max_w pixels."""
+    words = (text or '').split()
+    if not words:
+        return []
+    lines, cur = [], words[0]
+    for w in words[1:]:
+        trial = f"{cur} {w}"
+        if draw.textlength(trial, font=font) <= max_w:
+            cur = trial
+        else:
+            lines.append(cur)
+            cur = w
+    lines.append(cur)
+    return lines
+
+@app.get("/api/og-image")
+async def og_image(title: str = "Sijill Project", subtitle: str = ""):
+    """Generate a 1200×630 OpenGraph card. Cached per (title, subtitle)."""
+    key = (title[:200], subtitle[:200])
+    if key in _OG_IMAGE_CACHE:
+        return Response(content=_OG_IMAGE_CACHE[key], media_type="image/png")
+
+    from PIL import Image, ImageDraw
+    import io as _io
+    W, H = 1200, 630
+    img = Image.new("RGB", (W, H), (248, 243, 232))  # cream parchment
+    draw = ImageDraw.Draw(img)
+    # Top accent band — deep olive/midnight evoking manuscript binding.
+    draw.rectangle([(0, 0), (W, 10)], fill=(44, 55, 42))
+    draw.rectangle([(0, H - 60), (W, H)], fill=(44, 55, 42))
+    # Wordmark top-left.
+    wordmark_font = _og_font(42)
+    draw.text((60, 50), "Sijill Project", font=wordmark_font, fill=(44, 55, 42))
+    # Subtitle under wordmark (small, uppercase).
+    sub_font = _og_font(22)
+    draw.text((60, 108), "L'ÉCOLE ACADÉMIQUE DES SCIENCES ISLAMIQUES", font=sub_font, fill=(120, 95, 60))
+    # Main title — auto-sized + wrapped.
+    for ts in (72, 64, 56, 48, 42, 36):
+        title_font = _og_font(ts)
+        lines = _wrap_text(draw, title, title_font, W - 120)
+        if len(lines) <= 4:
+            break
+    total_h = sum(title_font.size for _ in lines) + (len(lines) - 1) * 12
+    y = 190 + max(0, (260 - total_h) // 2)
+    for ln in lines[:4]:
+        draw.text((60, y), ln, font=title_font, fill=(32, 28, 24))
+        y += title_font.size + 12
+    # Optional subtitle (e.g. cursus or author name) just above the bottom band.
+    if subtitle:
+        st_font = _og_font(28)
+        draw.text((60, H - 115), subtitle[:90], font=st_font, fill=(110, 90, 60))
+    # Bottom band legend.
+    legend_font = _og_font(20)
+    draw.text((60, H - 42), "sijillproject.com", font=legend_font, fill=(248, 243, 232))
+    buf = _io.BytesIO()
+    img.save(buf, format="PNG", optimize=True)
+    data = buf.getvalue()
+    # Bound cache to avoid memory creep.
+    if len(_OG_IMAGE_CACHE) > 200:
+        _OG_IMAGE_CACHE.clear()
+    _OG_IMAGE_CACHE[key] = data
+    return Response(content=data, media_type="image/png")
+
 # ─── robots.txt ──────────────────────────────────────────────────────────────
 @app.get("/api/site/robots.txt")
 async def robots_txt():
@@ -13563,15 +13691,40 @@ def _seo_esc(s: str) -> str:
     """Escape for HTML attribute/body context."""
     return (s or '').replace('&', '&amp;').replace('"', '&quot;').replace('<', '&lt;').replace('>', '&gt;')
 
+def _seo_jesc(s: str) -> str:
+    """Escape for embedding inside a JSON string literal."""
+    return (s or '').replace('\\', '\\\\').replace('"', '\\"').replace('\n', ' ').replace('\r', ' ')
+
+# Static JSON-LD snippets baked into specific routes. Dynamic routes
+# (cours/:id, blog/:slug) compute theirs inline in the handler.
+SEO_ORG_JSONLD = {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    "name": "Sijill Project",
+    "url": SEO_BASE,
+    "logo": f"{SEO_BASE}/api/site/favicon.svg",
+    "sameAs": [
+        "https://www.facebook.com/sijillproject",
+        "https://www.instagram.com/sijillproject",
+    ],
+}
+SEO_WEBSITE_JSONLD = {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    "name": "Sijill Project",
+    "url": SEO_BASE,
+    "inLanguage": "fr",
+}
+
 def _apply_seo_patch(index_html: str, path_key: str, meta: dict) -> str:
     """Rewrite <head> (title/meta/canonical/OG/Twitter) and inject a crawler-visible
     SEO block (<section id='sijill-seo'>) just before <div id='root'>.
 
-    path_key: canonical path WITHOUT leading slash and WITHOUT trailing slash
-              (e.g. '' for home, 'cursus', 'catalogue', 'blog/sijill-times-1').
-    meta: dict with title, description, h1, h2s(list), narrative, links([(label, href)]).
+    meta accepts an optional `json_ld` key — a list of dicts rendered as
+    <script type='application/ld+json'> tags before </head>.
     """
     import re as _re
+    import json as _json_mod
     canonical = SEO_BASE + ('/' + path_key if path_key else '')
     title = meta['title']
     desc = meta['description']
@@ -13580,6 +13733,7 @@ def _apply_seo_patch(index_html: str, path_key: str, meta: dict) -> str:
     narrative = meta.get('narrative') or ''
     links = meta.get('links') or []
     og_image = meta.get('og_image') or SEO_DEFAULT_OG_IMAGE
+    json_ld_list = meta.get('json_ld') or []
 
     # 1) Head rewrite — replace existing title, meta description, canonical, OG.
     head_additions = f"""<meta property="og:type" content="{_seo_esc(meta.get('og_type') or 'website')}" />
@@ -13607,6 +13761,14 @@ def _apply_seo_patch(index_html: str, path_key: str, meta: dict) -> str:
         out = out.replace("</head>", f'    <meta name="description" content="{_seo_esc(desc)}" />\n  </head>', 1)
     # Insert canonical + OG block just before </head>.
     out = out.replace("</head>", f'    <link rel="canonical" href="{canonical}" />\n    {head_additions}\n  </head>', 1)
+
+    # JSON-LD scripts (one per schema). Rendered compact to avoid HTML surprises.
+    if json_ld_list:
+        jsonld_html = '\n'.join(
+            f'    <script type="application/ld+json">{_json_mod.dumps(obj, ensure_ascii=False, separators=(",", ":"))}</script>'
+            for obj in json_ld_list
+        )
+        out = out.replace("</head>", f'{jsonld_html}\n  </head>', 1)
 
     # 2) Body SEO block — H1 + H2 + narrative + real <a href> links. Kept
     # off-screen via inline style so no visual impact. Crawlers read it.
@@ -13685,6 +13847,35 @@ async def _lookup_blog_meta(slug: str) -> dict | None:
     title = f"{title_raw} — Sijill Times" + (f" #{num}" if num else "")
     desc = (article.get('seo_description') or article.get('hook') or article.get('summary') or '').strip()
     desc = (desc[:152] + '…') if len(desc) > 155 else desc
+    canonical_slug = article.get('slug') or article.get('id')
+    url = f"{SEO_BASE}/blog/{canonical_slug}"
+    pub = article.get('published_at') or article.get('created_at') or ''
+    upd = article.get('updated_at') or article.get('synced_at') or pub
+    from urllib.parse import quote as _urlquote
+    image = article.get('image_url') or f"{SEO_BASE}/api/og-image?title={_urlquote(title_raw[:80])}"
+    article_schema = {
+        "@context": "https://schema.org",
+        "@type": "Article",
+        "headline": title_raw[:110],
+        "description": desc or f"Chronique Sijill Times : {title_raw}",
+        "url": url,
+        "image": image,
+        "datePublished": str(pub)[:10] if pub else None,
+        "dateModified": str(upd)[:10] if upd else None,
+        "author": {"@type": "Organization", "name": "Sijill Project", "url": SEO_BASE},
+        "publisher": SEO_ORG_JSONLD,
+        "inLanguage": "fr",
+    }
+    article_schema = {k: v for k, v in article_schema.items() if v is not None}
+    breadcrumb = {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+            {"@type": "ListItem", "position": 1, "name": "Accueil", "item": f"{SEO_BASE}/"},
+            {"@type": "ListItem", "position": 2, "name": "Sijill Times", "item": f"{SEO_BASE}/blog"},
+            {"@type": "ListItem", "position": 3, "name": title_raw[:60], "item": url},
+        ],
+    }
     return {
         "title": title[:160],
         "description": desc or f"Chronique Sijill Times : {title_raw}",
@@ -13693,7 +13884,8 @@ async def _lookup_blog_meta(slug: str) -> dict | None:
         "narrative": (article.get('hook') or article.get('summary') or '').strip()[:500],
         "links": [("Toutes les chroniques", "/blog"), ("Accueil Sijill", "/"), ("Catalogue des cours", "/catalogue")],
         "og_type": "article",
-        "og_image": article.get('image_url') or SEO_DEFAULT_OG_IMAGE,
+        "og_image": image,
+        "json_ld": [article_schema, breadcrumb],
     }
 
 
@@ -13711,6 +13903,33 @@ async def _lookup_course_meta(course_id: str) -> dict | None:
     desc = (course.get('summary') or course.get('description') or '').strip()
     desc = (desc[:152] + '…') if len(desc) > 155 else desc
     scholar = course.get('scholar_name') or 'Sijill Project'
+    url = f"{SEO_BASE}/cours/{course_id}"
+    from urllib.parse import quote as _urlquote
+    image = course.get('thumbnail') or f"{SEO_BASE}/api/og-image?title={_urlquote(clean_title[:80])}&subtitle={_urlquote(scholar)}"
+    cursus_letter = (course.get('cursus_id') or '').replace('cursus-', '').upper()[:1] or ''
+    course_schema = {
+        "@context": "https://schema.org",
+        "@type": "Course",
+        "name": clean_title,
+        "description": desc or f"Cours Sijill : {clean_title}",
+        "url": url,
+        "image": image,
+        "inLanguage": "fr",
+        "provider": SEO_ORG_JSONLD,
+        "instructor": {"@type": "Person", "name": scholar} if scholar != 'Sijill Project' else None,
+        "isAccessibleForFree": False,
+    }
+    course_schema = {k: v for k, v in course_schema.items() if v is not None}
+    breadcrumb = {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+            {"@type": "ListItem", "position": 1, "name": "Accueil", "item": f"{SEO_BASE}/"},
+            {"@type": "ListItem", "position": 2, "name": "Catalogue", "item": f"{SEO_BASE}/catalogue"},
+        ] + ([{"@type": "ListItem", "position": 3, "name": f"Cursus {cursus_letter}", "item": f"{SEO_BASE}/cursus"}] if cursus_letter else []) + [
+            {"@type": "ListItem", "position": 3 + (1 if cursus_letter else 0), "name": clean_title, "item": url},
+        ],
+    }
     return {
         "title": f"{clean_title} — Sijill Project"[:160],
         "description": desc or f"Cours Sijill : {clean_title}",
@@ -13719,7 +13938,8 @@ async def _lookup_course_meta(course_id: str) -> dict | None:
         "narrative": desc or f"Le cours « {clean_title} » est enseigné par {scholar}. Il se compose d'épisodes audio courts, d'une bibliographie sélective et d'un script écrit.",
         "links": [("Catalogue complet", "/catalogue"), ("Tous les cursus", "/cursus"), ("Intervenants", "/intervenants")],
         "og_type": "article",
-        "og_image": course.get('thumbnail') or SEO_DEFAULT_OG_IMAGE,
+        "og_image": image,
+        "json_ld": [course_schema, breadcrumb],
     }
 
 # ─── WebApp (Expo Web) served at /webapp/* ─────────────────────────────────
@@ -13799,9 +14019,25 @@ async def serve_website_spa(full_path: str):
         patched = _apply_seo_patch(index_html, f"intervenant/{scholar_id}", meta)
         return Response(content=patched, media_type="text/html")
 
-    # 5) Known public static route
+    # 5) Known public static route — enrich with JSON-LD (home gets Organization + WebSite).
     if norm in PUBLIC_PAGE_SEO:
-        meta = PUBLIC_PAGE_SEO[norm]
+        meta = dict(PUBLIC_PAGE_SEO[norm])
+        extra_jsonld = []
+        if norm == "":
+            extra_jsonld = [SEO_ORG_JSONLD, SEO_WEBSITE_JSONLD]
+        elif norm in ("cursus", "catalogue"):
+            # Minimal ItemList pointing to the main sections.
+            extra_jsonld = [{
+                "@context": "https://schema.org",
+                "@type": "ItemList",
+                "name": meta['title'],
+                "itemListElement": [
+                    {"@type": "ListItem", "position": i + 1, "name": label, "url": f"{SEO_BASE}{href}"}
+                    for i, (label, href) in enumerate(meta.get('links') or [])
+                ],
+            }]
+        if extra_jsonld:
+            meta['json_ld'] = (meta.get('json_ld') or []) + extra_jsonld
         patched = _apply_seo_patch(index_html, norm, meta)
         return Response(content=patched, media_type="text/html")
 
