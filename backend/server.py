@@ -1,6 +1,6 @@
 from fastapi import FastAPI, APIRouter, HTTPException, Request, Depends, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, FileResponse, Response
+from fastapi.responses import HTMLResponse, FileResponse, Response, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from motor.motor_asyncio import AsyncIOMotorClient
 from dotenv import load_dotenv
@@ -11828,14 +11828,6 @@ async def admin_set_featured_course(course_id: str, request: Request):
     logger.info(f"Course {course_id} set as featured")
     return {'message': 'Cours mis en avant', 'id': course_id}
 
-@api_router.delete("/admin/courses/featured-legacy")
-async def admin_remove_featured_course(request: Request):
-    """Deprecated duplicate; kept only so old admin clients don't 404. The
-    canonical route is DELETE /admin/courses/featured (defined earlier)."""
-    await require_admin(request)
-    await db.courses.update_many({}, {'$set': {'is_featured': False}})
-    return {'message': 'Aucun cours mis en avant'}
-
 @api_router.patch("/admin/cursus/{cursus_id}/set-featured")
 async def admin_set_featured_cursus(cursus_id: str, request: Request):
     """Set a cursus as the featured hero (unfeatures all courses and other cursus)."""
@@ -11851,12 +11843,7 @@ async def admin_set_featured_cursus(cursus_id: str, request: Request):
     logger.info(f"Cursus {cursus_id} set as featured")
     return {'message': 'Cursus mis en avant', 'id': cursus_id}
 
-@api_router.delete("/admin/cursus/featured-legacy")
-async def admin_remove_featured_cursus(request: Request):
-    """Deprecated duplicate; kept only so old admin clients don't 404. The
-    canonical route is DELETE /admin/cursus/featured (defined earlier)."""
-    await require_admin(request)
-    await db.cursus.update_many({}, {'$set': {'is_featured': False}})
+
     return {'message': 'Aucun cursus mis en avant'}
 
 # ─── Admin Panel Web Routes ────────────────────────────────────────────────────
@@ -13376,8 +13363,14 @@ WEBSITE_DIR = Path(__file__).parent.parent / "website"
 # ─── robots.txt ──────────────────────────────────────────────────────────────
 @app.get("/api/site/robots.txt")
 async def robots_txt():
+    # Sitemap is served at /sitemap.xml (via nginx) which proxies to /api/site/sitemap.xml.
+    # Members-only paths and the raw API are excluded from indexing (they still work,
+    # they just shouldn't show up in Google results).
     content = """User-agent: *
 Allow: /
+Disallow: /connexion
+Disallow: /inscription
+Disallow: /api/
 
 Sitemap: https://sijillproject.com/sitemap.xml
 """
@@ -13386,34 +13379,60 @@ Sitemap: https://sijillproject.com/sitemap.xml
 # ─── sitemap.xml ─────────────────────────────────────────────────────────────
 @app.get("/api/site/sitemap.xml")
 async def sitemap_xml():
+    """Dynamic sitemap with real <lastmod> (no priority/changefreq — Google ignores them).
+    Static + dynamic pages (cours, articles, intervenants) are all listed."""
     base = "https://sijillproject.com"
+    now_iso = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+
     static_pages = [
-        ("", "1.0", "weekly"),
-        ("/cursus", "0.9", "weekly"),
-        ("/catalogue", "0.9", "weekly"),
-        ("/blog", "0.9", "daily"),
-        ("/a-propos", "0.7", "monthly"),
-        ("/mentions-legales", "0.3", "yearly"),
-        ("/politique-de-confidentialite", "0.3", "yearly"),
-        ("/conditions-utilisation", "0.3", "yearly"),
+        "", "/cursus", "/catalogue", "/intervenants", "/blog",
+        "/tarification", "/a-propos",
+        "/mentions-legales", "/politique-de-confidentialite", "/conditions-utilisation",
     ]
 
-    articles = await db.blog_articles.find({}, {"_id": 0, "id": 1, "synced_at": 1}).to_list(500)
+    def _iso(d) -> str:
+        """Best-effort ISO date (YYYY-MM-DD) from any supported timestamp field."""
+        if not d:
+            return now_iso
+        if isinstance(d, datetime):
+            return d.strftime('%Y-%m-%d')
+        try:
+            return str(d)[:10]
+        except Exception:
+            return now_iso
+
+    articles = await db.blog_articles.find(
+        {},
+        {"_id": 0, "id": 1, "slug": 1, "synced_at": 1, "updated_at": 1, "published_at": 1},
+    ).to_list(500)
+    courses = await db.courses.find(
+        {"is_active": {"$ne": False}},
+        {"_id": 0, "id": 1, "updated_at": 1, "created_at": 1},
+    ).to_list(500)
+    scholars = await db.scholars.find(
+        {},
+        {"_id": 0, "id": 1, "updated_at": 1, "created_at": 1},
+    ).to_list(500)
 
     urls = []
-    for path, priority, freq in static_pages:
-        urls.append(f"""  <url>
-    <loc>{base}{path}</loc>
-    <changefreq>{freq}</changefreq>
-    <priority>{priority}</priority>
-  </url>""")
-
+    for path in static_pages:
+        urls.append(f"  <url><loc>{base}{path}</loc><lastmod>{now_iso}</lastmod></url>")
     for a in articles:
-        urls.append(f"""  <url>
-    <loc>{base}/blog/{a['id']}</loc>
-    <changefreq>monthly</changefreq>
-    <priority>0.8</priority>
-  </url>""")
+        slug = a.get('slug') or a.get('id')
+        if not slug:
+            continue
+        lastmod = _iso(a.get('updated_at') or a.get('synced_at') or a.get('published_at'))
+        urls.append(f"  <url><loc>{base}/blog/{slug}</loc><lastmod>{lastmod}</lastmod></url>")
+    for c in courses:
+        if not c.get('id'):
+            continue
+        lastmod = _iso(c.get('updated_at') or c.get('created_at'))
+        urls.append(f"  <url><loc>{base}/cours/{c['id']}</loc><lastmod>{lastmod}</lastmod></url>")
+    for s in scholars:
+        if not s.get('id'):
+            continue
+        lastmod = _iso(s.get('updated_at') or s.get('created_at'))
+        urls.append(f"  <url><loc>{base}/intervenants/{s['id']}</loc><lastmod>{lastmod}</lastmod></url>")
 
     xml = f"""<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
@@ -13421,137 +13440,268 @@ async def sitemap_xml():
 </urlset>"""
     return Response(content=xml, media_type="application/xml")
 
-# ─── Server-side OG meta injection for blog articles (social crawlers) ───────
-async def inject_og_meta(index_html: str, article_id: str) -> str:
-    """Inject Open Graph meta tags into the HTML for blog article pages."""
-    article = await db.blog_articles.find_one({"id": article_id}, {"_id": 0})
-    if not article:
-        return index_html
+# ─── SEO metadata registry for public static routes ─────────────────────────
+#
+# Each entry drives the server-side HTML patch for a single public page: title,
+# meta description, canonical (no trailing slash), Open Graph, Twitter Card,
+# and a crawler-visible <section id="sijill-seo"> that gives the page its
+# own H1 + H2 + narrative paragraph + real <a href> internal links. React
+# then hydrates on top of #root as usual — the SEO block is kept visually
+# hidden (sr-only / aria-hidden) so no UI change.
 
-    base = "https://sijillproject.com"
-    title = f"{article.get('title', '')} — Sijill Times #{article.get('number', '')}"
-    desc = article.get('seo_description', article.get('hook', ''))[:200]
-    url = f"{base}/blog/{article_id}"
-    image = f"{base}/api/blog/image/{article_id}"
-    tags_meta = "".join(f'\n    <meta property="article:tag" content="{t}" />' for t in (article.get('tags') or []))
+SEO_BASE = "https://sijillproject.com"
+SEO_DEFAULT_OG_IMAGE = f"{SEO_BASE}/api/site/og-default.png"
 
-    og_tags = f"""
-    <meta property="og:type" content="article" />
-    <meta property="og:title" content="{title}" />
-    <meta property="og:description" content="{desc}" />
-    <meta property="og:url" content="{url}" />
-    <meta property="og:image" content="{image}" />
+PUBLIC_PAGE_SEO = {
+    # path -> dict(title, description, h1, h2s, narrative, links)
+    "": {
+        "title": "Sijill Project — Plateforme académique · Sciences islamiques",
+        "description": "Cours audio, chroniques, bibliographies académiques en philosophie, droit, théologie, littérature et spiritualité musulmane. Accès par cursus gradués.",
+        "h1": "Sijill Project, l'école académique des sciences islamiques en français",
+        "h2s": ["Des cursus pensés par des universitaires", "Audio, bibliographie, texte : trois lectures par cours", "Un sijill vivant, enrichi chaque mois"],
+        "narrative": "Sijill Project réunit des enseignants, chercheurs et doctorants francophones autour d'un projet rare : offrir à un public lettré un accès ordonné, honnête et sourcé à la pensée islamique. Chaque cursus (falsafa, sciences, droit, littérature, mystique) est bâti sur des épisodes audio courts, une bibliographie sélective en PDF, un contexte historique et un script téléchargeable. Les intervenants sont nommés, les sources tracées.",
+        "links": [("Découvrir les cursus", "/cursus"), ("Catalogue des cours", "/catalogue"), ("Nos intervenants", "/intervenants"), ("Sijill Times — chroniques", "/blog"), ("Tarification", "/tarification"), ("À propos", "/a-propos")],
+    },
+    "cursus": {
+        "title": "Nos cursus — Sijill Project",
+        "description": "Cinq parcours académiques en sciences islamiques : philosophie (falsafa), sciences, droit musulman, littérature, mystique. Chaque cursus se construit par vagues successives.",
+        "h1": "Les cursus Sijill Project",
+        "h2s": ["Falsafa — la philosophie en terres d'islam", "Droit musulman", "Sciences, littérature, mystique"],
+        "narrative": "Sijill Project se construit par vagues successives. Chaque cursus s'enrichit au fil des mois, au rythme des contributions de nos intervenants académiques. Ce que vous découvrez aujourd'hui est la première vague — d'autres suivront, portées par des universitaires qui ont choisi de confier leur pédagogie à Sijill.",
+        "links": [("Catalogue détaillé", "/catalogue"), ("Intervenants académiques", "/intervenants"), ("Accueil Sijill", "/")],
+    },
+    "catalogue": {
+        "title": "Catalogue des cours — Sijill Project",
+        "description": "Tous les cours Sijill actuellement disponibles : philosophie (Al-Kindī, Al-Fārābī, Avicenne), droit, soufisme, sciences naturelles. Audio, bibliographie, scripts téléchargeables.",
+        "h1": "Catalogue Sijill Project",
+        "h2s": ["Cours audio en accès par cursus", "Chaque cours = audio + contexte + bibliographie + script"],
+        "narrative": "Le catalogue Sijill rassemble l'ensemble des cours disponibles au sein des cinq cursus. Chaque cours se compose d'épisodes audio courts, d'un contexte historique rédigé, d'une bibliographie académique sélective (téléchargeable en PDF) et d'un script écrit. Les cours sont progressivement ajoutés — nos intervenants travaillent à leur rythme.",
+        "links": [("Cursus et modules", "/cursus"), ("Intervenants", "/intervenants"), ("Tarification", "/tarification")],
+    },
+    "intervenants": {
+        "title": "Intervenants académiques — Sijill Project",
+        "description": "Les universitaires, chercheurs et enseignants qui confient leur pédagogie à Sijill Project : philosophie, droit, soufisme, littérature.",
+        "h1": "Intervenants académiques",
+        "h2s": ["Universitaires et chercheurs", "Un choix pédagogique"],
+        "narrative": "Chaque cours Sijill est confié à un enseignant universitaire ou chercheur identifié. Nous publions leur nom, leur rattachement, leur bibliographie recommandée — rien d'anonyme, rien de tiré d'internet. C'est ce qui fait la différence entre Sijill et une compilation de contenus en ligne.",
+        "links": [("Catalogue des cours", "/catalogue"), ("Les cursus", "/cursus"), ("À propos de Sijill", "/a-propos")],
+    },
+    "blog": {
+        "title": "Sijill Times — Chroniques académiques",
+        "description": "Chroniques courtes et sourcées sur l'histoire intellectuelle de l'islam : Bagdad, Cordoue, Fès, Boukhara, Ispahan. Publiées périodiquement par Sijill Project.",
+        "h1": "Sijill Times — chroniques d'histoire intellectuelle",
+        "h2s": ["Des chroniques courtes et sourcées", "Une entrée par capitale, par siècle, par œuvre"],
+        "narrative": "Sijill Times est le journal d'histoire intellectuelle de Sijill Project. Chaque chronique est une porte d'entrée vers un siècle, une ville, une œuvre ou un personnage de la tradition islamique. Nous privilégions les sources primaires et la précision historique sur la vulgarisation facile.",
+        "links": [("Accueil Sijill", "/"), ("Catalogue des cours", "/catalogue"), ("Intervenants", "/intervenants")],
+    },
+    "tarification": {
+        "title": "Tarification — Sijill Project",
+        "description": "Abonnement Founder Sijill : 7 €/mois ou 84 €/an. Accès à tous les cursus, scripts et bibliographies. Soutien direct aux intervenants académiques.",
+        "h1": "Tarification Sijill",
+        "h2s": ["Abonnement Founder — 7 €/mois ou 84 €/an", "Pourquoi un abonnement ?"],
+        "narrative": "Sijill Project est financé par ses abonnés Founder. Pas de publicité, pas de sponsor, pas de capture de données : votre abonnement rémunère directement les enseignants qui construisent les cursus et finance l'infrastructure. En retour, vous accédez à l'ensemble du catalogue en cours de construction.",
+        "links": [("Les cursus Sijill", "/cursus"), ("Catalogue des cours", "/catalogue"), ("À propos de Sijill", "/a-propos")],
+    },
+    "a-propos": {
+        "title": "À propos — Sijill Project",
+        "description": "Sijill Project est une plateforme académique francophone qui transmet les sciences islamiques dans leur rigueur historique, loin de la vulgarisation et des dérives idéologiques.",
+        "h1": "À propos de Sijill Project",
+        "h2s": ["Une démarche académique", "Un sijill — un registre vivant"],
+        "narrative": "Sijill, en arabe, désigne le registre officiel d'un tribunal ou d'une chancellerie — un lieu où les choses sont écrites avec soin, pour durer. Nous avons choisi ce nom parce qu'il décrit notre ambition : consigner la tradition intellectuelle islamique avec l'exigence des universitaires qui la font vivre, et la mettre à disposition d'un public francophone cultivé.",
+        "links": [("Les cursus", "/cursus"), ("Intervenants", "/intervenants"), ("Tarification", "/tarification")],
+    },
+    "mentions-legales": {
+        "title": "Mentions légales — Sijill Project",
+        "description": "Informations légales du site sijillproject.com : éditeur, hébergeur, directeur de publication, contact.",
+        "h1": "Mentions légales",
+        "h2s": ["Éditeur du site", "Hébergeur"],
+        "narrative": "Cette page présente les informations légales obligatoires du site sijillproject.com, conformément à la loi française pour la confiance dans l'économie numérique.",
+        "links": [("Politique de confidentialité", "/politique-de-confidentialite"), ("Conditions d'utilisation", "/conditions-utilisation"), ("Accueil", "/")],
+    },
+    "politique-de-confidentialite": {
+        "title": "Politique de confidentialité — Sijill Project",
+        "description": "Politique de traitement des données personnelles sur Sijill Project : collecte, usage, conservation, droits des utilisateurs (RGPD).",
+        "h1": "Politique de confidentialité",
+        "h2s": ["Données collectées", "Vos droits RGPD"],
+        "narrative": "Sijill Project collecte le minimum de données nécessaire au bon fonctionnement du service d'abonnement et de la plateforme pédagogique. Cette page détaille ce que nous collectons, pourquoi, pour combien de temps, et comment exercer vos droits RGPD.",
+        "links": [("Mentions légales", "/mentions-legales"), ("Conditions d'utilisation", "/conditions-utilisation"), ("Accueil", "/")],
+    },
+    "conditions-utilisation": {
+        "title": "Conditions d'utilisation — Sijill Project",
+        "description": "Conditions générales d'utilisation du service Sijill Project : accès aux cours, abonnement, droits de propriété intellectuelle, résiliation.",
+        "h1": "Conditions d'utilisation",
+        "h2s": ["Objet du service", "Abonnement et résiliation"],
+        "narrative": "Ce document encadre l'utilisation du service Sijill Project : accès aux contenus pédagogiques, modalités d'abonnement, propriété intellectuelle des cours, droits des abonnés et modalités de résiliation.",
+        "links": [("Mentions légales", "/mentions-legales"), ("Politique de confidentialité", "/politique-de-confidentialite"), ("Accueil", "/")],
+    },
+}
+
+# Private SPA routes (members area) — we still serve index.html untouched so
+# the React app renders, but we neither patch SEO nor index them.
+PRIVATE_SPA_ROUTES = {
+    "connexion", "inscription", "forgot-password", "reset-password",
+    "mon-compte", "dashboard", "profil", "preferences",
+    "gift", "gift-purchase", "gift-confirmation", "gift-redeem",
+    "checkout", "checkout-success", "checkout-cancel",
+}
+
+def _seo_esc(s: str) -> str:
+    """Escape for HTML attribute/body context."""
+    return (s or '').replace('&', '&amp;').replace('"', '&quot;').replace('<', '&lt;').replace('>', '&gt;')
+
+def _apply_seo_patch(index_html: str, path_key: str, meta: dict) -> str:
+    """Rewrite <head> (title/meta/canonical/OG/Twitter) and inject a crawler-visible
+    SEO block (<section id='sijill-seo'>) just before <div id='root'>.
+
+    path_key: canonical path WITHOUT leading slash and WITHOUT trailing slash
+              (e.g. '' for home, 'cursus', 'catalogue', 'blog/sijill-times-1').
+    meta: dict with title, description, h1, h2s(list), narrative, links([(label, href)]).
+    """
+    import re as _re
+    canonical = SEO_BASE + ('/' + path_key if path_key else '')
+    title = meta['title']
+    desc = meta['description']
+    h1 = meta['h1']
+    h2s = meta.get('h2s') or []
+    narrative = meta.get('narrative') or ''
+    links = meta.get('links') or []
+    og_image = meta.get('og_image') or SEO_DEFAULT_OG_IMAGE
+
+    # 1) Head rewrite — replace existing title, meta description, canonical, OG.
+    head_additions = f"""<meta property="og:type" content="{_seo_esc(meta.get('og_type') or 'website')}" />
     <meta property="og:site_name" content="Sijill Project" />
     <meta property="og:locale" content="fr_FR" />
+    <meta property="og:title" content="{_seo_esc(title)}" />
+    <meta property="og:description" content="{_seo_esc(desc)}" />
+    <meta property="og:url" content="{canonical}" />
+    <meta property="og:image" content="{_seo_esc(og_image)}" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="{title}" />
-    <meta name="twitter:description" content="{desc}" />
-    <meta name="twitter:image" content="{image}" />{tags_meta}
-    <meta name="description" content="{desc}" />
-    <meta name="keywords" content="{', '.join(article.get('tags') or [])}" />
-    <title>{title}</title>
-    <script type="application/ld+json">
-    {{
-      "@context": "https://schema.org",
-      "@type": "Article",
-      "headline": "{article.get('title', '')}",
-      "description": "{desc}",
-      "url": "{url}",
-      "image": "{image}",
-      "author": {{"@type": "Organization", "name": "Sijill Project", "url": "{base}"}},
-      "publisher": {{"@type": "Organization", "name": "Sijill Project", "url": "{base}"}},
-      "keywords": "{', '.join(article.get('tags') or [])}",
-      "inLanguage": "fr"
-    }}
-    </script>"""
+    <meta name="twitter:title" content="{_seo_esc(title)}" />
+    <meta name="twitter:description" content="{_seo_esc(desc)}" />
+    <meta name="twitter:image" content="{_seo_esc(og_image)}" />"""
 
-    return index_html.replace("</head>", f"{og_tags}\n  </head>", 1)
+    out = index_html
+    # Strip ALL existing OG/Twitter/canonical tags to avoid duplicates.
+    out = _re.sub(r'\s*<meta\s+property="og:[^"]+"[^>]*?/>', '', out)
+    out = _re.sub(r'\s*<meta\s+name="twitter:[^"]+"[^>]*?/>', '', out)
+    out = _re.sub(r'\s*<link\s+rel="canonical"[^>]*?/>', '', out)
+    # Replace title and description.
+    out = _re.sub(r'<title>.*?</title>', f'<title>{_seo_esc(title)}</title>', out, count=1, flags=_re.DOTALL)
+    if _re.search(r'<meta\s+name="description"[^>]*?/>', out):
+        out = _re.sub(r'<meta\s+name="description"[^>]*?/>', f'<meta name="description" content="{_seo_esc(desc)}" />', out, count=1)
+    else:
+        out = out.replace("</head>", f'    <meta name="description" content="{_seo_esc(desc)}" />\n  </head>', 1)
+    # Insert canonical + OG block just before </head>.
+    out = out.replace("</head>", f'    <link rel="canonical" href="{canonical}" />\n    {head_additions}\n  </head>', 1)
+
+    # 2) Body SEO block — H1 + H2 + narrative + real <a href> links. Kept
+    # off-screen via inline style so no visual impact. Crawlers read it.
+    links_html = ''.join(f'<li><a href="{_seo_esc(href)}">{_seo_esc(label)}</a></li>' for label, href in links)
+    h2s_html = ''.join(f'<h2>{_seo_esc(h)}</h2>' for h in h2s)
+    seo_block = f'''<section id="sijill-seo" aria-hidden="true" style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden;">
+      <h1>{_seo_esc(h1)}</h1>
+      {h2s_html}
+      <p>{_seo_esc(narrative)}</p>
+      <nav><ul>{links_html}</ul></nav>
+    </section>'''
+    out = out.replace('<div id="root"></div>', f'{seo_block}\n    <div id="root"></div>', 1)
+    return out
 
 
-async def inject_og_meta_course(index_html: str, course_id: str) -> str:
-    """Inject OG meta + JSON-LD (Article + BreadcrumbList) for course pages.
+def _render_404(index_html: str, path_requested: str) -> str:
+    """Return a 404 HTML with noindex + useful links to main public pages."""
+    meta = {
+        "title": "Page introuvable — Sijill Project",
+        "description": "Cette page n'existe pas ou a été déplacée. Retrouvez l'accueil, les cursus, le catalogue ou les chroniques Sijill.",
+        "h1": "Cette page n'existe pas",
+        "h2s": ["Que chercher ensuite ?"],
+        "narrative": f"L'URL « {path_requested} » ne correspond à aucune page du site Sijill Project. Les liens ci-dessous reviennent vers les sections principales.",
+        "links": [("Accueil Sijill", "/"), ("Catalogue des cours", "/catalogue"), ("Les cursus", "/cursus"), ("Sijill Times", "/blog"), ("Intervenants", "/intervenants")],
+    }
+    out = _apply_seo_patch(index_html, "", meta)
+    # Overwrite the canonical/OG URL + add a noindex robots meta.
+    import re as _re
+    out = _re.sub(r'<link\s+rel="canonical"[^>]*?/>', '', out, count=1)
+    out = out.replace("</head>", '    <meta name="robots" content="noindex, nofollow" />\n  </head>', 1)
+    return out
 
-    Crawlers (Google, social) read HTML synchronously and don't execute the
-    React SPA. We inject the schema server-side from the course doc.
-    """
+
+# ─── Legacy blog slug 301 redirects ─────────────────────────────────────────
+#
+# Old numeric-style blog URLs (/blog/mondeen-N) now 301 to the new descriptive
+# slug stored on each article. The mapping comes from the DB (column slug).
+# Lookup is cached in-process to avoid a Mongo hit on every /blog/* request.
+
+_BLOG_LEGACY_SLUG_CACHE: dict = {}
+_BLOG_LEGACY_SLUG_CACHE_AT: float = 0.0
+
+async def _resolve_blog_slug(path_slug: str) -> tuple[str, bool]:
+    """Return (canonical_slug, is_redirect). Resolves old-style ids
+    (e.g. 'mondeen-1') to the article's new descriptive slug."""
+    import time as _t
+    global _BLOG_LEGACY_SLUG_CACHE, _BLOG_LEGACY_SLUG_CACHE_AT
+    now = _t.time()
+    if now - _BLOG_LEGACY_SLUG_CACHE_AT > 300 or not _BLOG_LEGACY_SLUG_CACHE:
+        cache: dict = {}
+        async for a in db.blog_articles.find({}, {"_id": 0, "id": 1, "slug": 1}):
+            aid = a.get('id')
+            aslug = a.get('slug')
+            if aid and aslug and aid != aslug:
+                cache[aid] = aslug
+        _BLOG_LEGACY_SLUG_CACHE = cache
+        _BLOG_LEGACY_SLUG_CACHE_AT = now
+    new_slug = _BLOG_LEGACY_SLUG_CACHE.get(path_slug)
+    if new_slug:
+        return new_slug, True
+    return path_slug, False
+
+
+async def _lookup_blog_meta(slug: str) -> dict | None:
+    """Fetch SEO meta dict for a blog article by slug OR legacy id."""
+    article = await db.blog_articles.find_one(
+        {"$or": [{"slug": slug}, {"id": slug}]},
+        {"_id": 0},
+    )
+    if not article:
+        return None
+    title_raw = article.get('title') or 'Sijill Times'
+    num = article.get('number')
+    title = f"{title_raw} — Sijill Times" + (f" #{num}" if num else "")
+    desc = (article.get('seo_description') or article.get('hook') or article.get('summary') or '').strip()
+    desc = (desc[:152] + '…') if len(desc) > 155 else desc
+    return {
+        "title": title[:160],
+        "description": desc or f"Chronique Sijill Times : {title_raw}",
+        "h1": title_raw,
+        "h2s": [article.get('subtitle') or 'Chronique Sijill Times'],
+        "narrative": (article.get('hook') or article.get('summary') or '').strip()[:500],
+        "links": [("Toutes les chroniques", "/blog"), ("Accueil Sijill", "/"), ("Catalogue des cours", "/catalogue")],
+        "og_type": "article",
+        "og_image": article.get('image_url') or SEO_DEFAULT_OG_IMAGE,
+    }
+
+
+async def _lookup_course_meta(course_id: str) -> dict | None:
+    """Fetch SEO meta dict for a course."""
     course = await db.courses.find_one({"id": course_id}, {"_id": 0})
     if not course:
-        return index_html
-
-    base = "https://sijillproject.com"
-    raw_title = (course.get('title') or course.get('name') or '').strip()
-    # Strip leading "Cours N : " prefix if present (matches frontend behavior).
+        return None
     import re as _re
+    raw_title = (course.get('title') or course.get('name') or '').strip()
     clean_title = _re.sub(r'^Cours\s+\d+\s*:\s*', '', raw_title)
-    title = f"{clean_title} — Sijill Project"
     desc = (course.get('summary') or course.get('description') or '').strip()
-    desc = (desc[:197] + '…') if len(desc) > 200 else desc
-    desc = desc.replace('"', '\\"').replace('\n', ' ')
-    url = f"{base}/cours/{course_id}"
-    image = course.get('thumbnail') or f"{base}/api/site/favicon.svg"
+    desc = (desc[:152] + '…') if len(desc) > 155 else desc
     scholar = course.get('scholar_name') or 'Sijill Project'
-
-    # Escape for HTML attributes / JSON
-    def _esc(s: str) -> str:
-        return (s or '').replace('"', '&quot;').replace('<', '&lt;').replace('>', '&gt;')
-
-    def _jesc(s: str) -> str:
-        return (s or '').replace('\\', '\\\\').replace('"', '\\"').replace('\n', ' ')
-
-    cursus_letter = (course.get('cursus_id') or '').replace('cursus-', '').upper()[:1] or ''
-    breadcrumb_items = [
-        ('Accueil', base + '/'),
-        ('Catalogue', base + '/catalogue'),
-    ]
-    if cursus_letter:
-        breadcrumb_items.append((f'Cursus {cursus_letter}', f'{base}/cursus'))
-    breadcrumb_items.append((clean_title, url))
-    breadcrumb_list = ",".join(
-        f'{{"@type":"ListItem","position":{i+1},"name":"{_jesc(n)}","item":"{u}"}}'
-        for i, (n, u) in enumerate(breadcrumb_items)
-    )
-
-    og_tags = f"""
-    <meta property="og:type" content="article" />
-    <meta property="og:title" content="{_esc(title)}" />
-    <meta property="og:description" content="{_esc(desc)}" />
-    <meta property="og:url" content="{url}" />
-    <meta property="og:image" content="{_esc(image)}" />
-    <meta property="og:site_name" content="Sijill Project" />
-    <meta property="og:locale" content="fr_FR" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="{_esc(title)}" />
-    <meta name="twitter:description" content="{_esc(desc)}" />
-    <meta name="twitter:image" content="{_esc(image)}" />
-    <script type="application/ld+json">
-    {{
-      "@context": "https://schema.org",
-      "@type": "Article",
-      "headline": "{_jesc(clean_title)}",
-      "description": "{_jesc(desc)}",
-      "url": "{url}",
-      "image": "{_jesc(image)}",
-      "author": {{"@type": "Person", "name": "{_jesc(scholar)}"}},
-      "publisher": {{"@type": "Organization", "name": "Sijill Project", "url": "{base}", "logo": {{"@type": "ImageObject", "url": "{base}/api/site/favicon.svg"}}}},
-      "about": "{_jesc(course.get('topic') or 'Sciences islamiques')}",
-      "inLanguage": "fr",
-      "isAccessibleForFree": false
-    }}
-    </script>
-    <script type="application/ld+json">
-    {{
-      "@context": "https://schema.org",
-      "@type": "BreadcrumbList",
-      "itemListElement": [{breadcrumb_list}]
-    }}
-    </script>"""
-
-    # Replace existing title/canonical/description rather than appending duplicates.
-    out = index_html
-    out = _re.sub(r'<title>.*?</title>', f'<title>{_esc(title)}</title>', out, count=1, flags=_re.DOTALL)
-    out = _re.sub(r'<link\s+rel="canonical"[^>]*?/>', f'<link rel="canonical" href="{url}" />', out, count=1)
-    out = _re.sub(r'<meta\s+name="description"[^>]*?/>', f'<meta name="description" content="{_esc(desc)}" />', out, count=1)
-    return out.replace("</head>", f"{og_tags}\n  </head>", 1)
+    return {
+        "title": f"{clean_title} — Sijill Project"[:160],
+        "description": desc or f"Cours Sijill : {clean_title}",
+        "h1": clean_title,
+        "h2s": [f"Un cours de {scholar}", "Audio, bibliographie, script"],
+        "narrative": desc or f"Le cours « {clean_title} » est enseigné par {scholar}. Il se compose d'épisodes audio courts, d'une bibliographie sélective et d'un script écrit.",
+        "links": [("Catalogue complet", "/catalogue"), ("Tous les cursus", "/cursus"), ("Intervenants", "/intervenants")],
+        "og_type": "article",
+        "og_image": course.get('thumbnail') or SEO_DEFAULT_OG_IMAGE,
+    }
 
 # ─── WebApp (Expo Web) served at /webapp/* ─────────────────────────────────
 WEBAPP_DIR = Path(__file__).parent.parent / "webapp" / "dist"
@@ -13559,28 +13709,94 @@ if WEBAPP_DIR.exists():
     app.mount("/webapp", StaticFiles(directory=str(WEBAPP_DIR), html=True), name="webapp")
     logger.info(f"WebApp mounted from {WEBAPP_DIR}")
 
-# SPA catch-all: serve index.html for all non-file /api/site/* routes
+# SPA catch-all: serve index.html for all non-file /api/site/* routes,
+# but with per-route SEO patching (crawler-visible head + body SEO block).
 @app.get("/api/site/{full_path:path}")
 async def serve_website_spa(full_path: str):
-    """Serve the React SPA. Static assets are served by StaticFiles mount below."""
-    if WEBSITE_REACT_DIR.exists():
-        file_path = WEBSITE_REACT_DIR / full_path
-        if file_path.is_file():
-            return FileResponse(str(file_path))
-        index_path = WEBSITE_REACT_DIR / "index.html"
-        if index_path.exists():
-            if full_path.startswith("blog/") and full_path != "blog":
-                article_id = full_path.replace("blog/", "", 1)
-                html_content = index_path.read_text()
-                injected = await inject_og_meta(html_content, article_id)
-                return Response(content=injected, media_type="text/html")
-            if full_path.startswith("cours/") and full_path != "cours":
-                course_id = full_path.replace("cours/", "", 1).split("/", 1)[0]
-                html_content = index_path.read_text()
-                injected = await inject_og_meta_course(html_content, course_id)
-                return Response(content=injected, media_type="text/html")
-            return FileResponse(str(index_path))
-    raise HTTPException(404, "Website not found")
+    """Serve the React SPA with per-route SEO patch.
+
+    Priority:
+      1. Static file (CSS/JS/images) → serve as-is
+      2. /blog/{slug} → 301 if legacy slug, else patch with article meta
+      3. /cours/{id}  → patch with course meta
+      4. /intervenants/{id} → patch with generic scholar meta (served as SPA)
+      5. Known public page (home, /cursus, /catalogue, ...) → patch with registry
+      6. Known private SPA route (/connexion, /mon-compte...) → raw index.html
+      7. Anything else → 404 with noindex
+    """
+    if not WEBSITE_REACT_DIR.exists():
+        raise HTTPException(404, "Website not found")
+
+    file_path = WEBSITE_REACT_DIR / full_path
+    if file_path.is_file():
+        return FileResponse(str(file_path))
+
+    index_path = WEBSITE_REACT_DIR / "index.html"
+    if not index_path.exists():
+        raise HTTPException(404, "index.html not found")
+    index_html = index_path.read_text()
+
+    # Normalize path (strip trailing slash, leading slash).
+    norm = full_path.strip('/')
+
+    # 2) Blog article (dynamic)
+    if norm.startswith("blog/"):
+        slug = norm[len("blog/"):].split("/", 1)[0]
+        canonical_slug, is_redirect = await _resolve_blog_slug(slug)
+        if is_redirect:
+            return RedirectResponse(url=f"/blog/{canonical_slug}", status_code=301)
+        meta = await _lookup_blog_meta(canonical_slug)
+        if not meta:
+            return Response(content=_render_404(index_html, f"/blog/{slug}"), media_type="text/html", status_code=404)
+        patched = _apply_seo_patch(index_html, f"blog/{canonical_slug}", meta)
+        return Response(content=patched, media_type="text/html")
+
+    # 3) Course detail (dynamic)
+    if norm.startswith("cours/"):
+        course_id = norm[len("cours/"):].split("/", 1)[0]
+        meta = await _lookup_course_meta(course_id)
+        if not meta:
+            return Response(content=_render_404(index_html, f"/cours/{course_id}"), media_type="text/html", status_code=404)
+        patched = _apply_seo_patch(index_html, f"cours/{course_id}", meta)
+        return Response(content=patched, media_type="text/html")
+
+    # 4) Scholar detail (dynamic, lightweight meta)
+    if norm.startswith("intervenants/"):
+        scholar_id = norm[len("intervenants/"):].split("/", 1)[0]
+        scholar = await db.scholars.find_one({"id": scholar_id}, {"_id": 0, "name": 1, "bio": 1, "photo": 1})
+        if not scholar:
+            return Response(content=_render_404(index_html, f"/intervenants/{scholar_id}"), media_type="text/html", status_code=404)
+        name = scholar.get('name') or 'Intervenant'
+        bio = (scholar.get('bio') or '').strip()
+        meta = {
+            "title": f"{name} — Intervenant Sijill Project"[:160],
+            "description": (bio[:152] + '…') if len(bio) > 155 else (bio or f"{name} enseigne pour Sijill Project."),
+            "h1": name,
+            "h2s": ["Universitaire Sijill", "Cours confiés par cet intervenant"],
+            "narrative": bio or f"{name} fait partie des intervenants académiques qui confient leur pédagogie à Sijill Project.",
+            "links": [("Tous les intervenants", "/intervenants"), ("Catalogue des cours", "/catalogue"), ("Accueil", "/")],
+            "og_image": scholar.get('photo') or SEO_DEFAULT_OG_IMAGE,
+        }
+        patched = _apply_seo_patch(index_html, f"intervenants/{scholar_id}", meta)
+        return Response(content=patched, media_type="text/html")
+
+    # 5) Known public static route
+    if norm in PUBLIC_PAGE_SEO:
+        meta = PUBLIC_PAGE_SEO[norm]
+        patched = _apply_seo_patch(index_html, norm, meta)
+        return Response(content=patched, media_type="text/html")
+
+    # 6) Known private SPA route — no SEO patch, no 404, just the raw app
+    top = norm.split('/', 1)[0]
+    if top in PRIVATE_SPA_ROUTES:
+        return FileResponse(str(index_path))
+
+    # 7) Unknown path → real 404 with noindex
+    return Response(
+        content=_render_404(index_html, "/" + norm),
+        media_type="text/html",
+        status_code=404,
+    )
 
 # Mount React website assets
 if WEBSITE_REACT_DIR.exists():
