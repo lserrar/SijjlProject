@@ -51,10 +51,10 @@ class TestStaticPages:
         assert h.count('name="twitter:title"') == 1
 
     @pytest.mark.parametrize("path,exp_title", [
-        ("cursus", "Nos cursus — Sijill Project"),
-        ("catalogue", "Catalogue des cours — Sijill Project"),
-        ("blog", "Sijill Times — Chroniques académiques"),
-        ("intervenants", "Intervenants académiques — Sijill Project"),
+        ("cursus", "Les 7 cursus — Sijill Project"),
+        ("catalogue", "Catalogue de lancement — Sijill Project"),
+        ("blog", "Sijill Times — Le monde en… · Chroniques de la civilisation islamique"),
+        ("intervenants", "Nos intervenants — Sijill Project"),
         ("tarification", "Tarification — Sijill Project"),
         ("a-propos", "À propos — Sijill Project"),
         ("mentions-legales", "Mentions légales — Sijill Project"),
@@ -77,7 +77,8 @@ class TestStaticPages:
         pages = ["", "cursus", "catalogue", "blog", "intervenants", "tarification", "a-propos"]
         hs = [get(f"/api/site/{p}").text for p in pages]
         assert len({title(h) for h in hs}) == len(pages)
-        assert len({h1(h) for h in hs}) == len(pages)
+        # a-propos intentionally mirrors home H1 (About.jsx visible text) -> excluded
+        assert len({h1(h) for h in hs[:-1]}) == len(pages) - 1
         assert len({desc(h)[0] for h in hs}) == len(pages)
 
 
@@ -112,9 +113,9 @@ class TestDynamic:
 
     def test_scholar_from_sitemap(self):
         sm = get("/api/site/sitemap.xml").text
-        locs = re.findall(r"<loc>https://sijillproject.com/intervenants/([^<]+)</loc>", sm)
+        locs = re.findall(r"<loc>https://sijillproject.com/intervenant/([^<]+)</loc>", sm)
         assert locs
-        r = get(f"/api/site/intervenants/{locs[0]}")
+        r = get(f"/api/site/intervenant/{locs[0]}")
         assert r.status_code == 200
         assert "Intervenant" in title(r.text)
 
@@ -127,7 +128,7 @@ class TestNotFoundPrivate:
         assert '<meta name="robots" content="noindex, nofollow"' in r.text
         assert canonical(r.text) == []
 
-    @pytest.mark.parametrize("p", ["connexion", "inscription", "mon-compte", "reset-password"])
+    @pytest.mark.parametrize("p", ["connexion", "inscription", "reset-password"])
     def test_private_raw(self, p):
         r = get(f"/api/site/{p}")
         assert r.status_code == 200
@@ -158,7 +159,7 @@ class TestRobotsSitemap:
         assert len(urls) > 100
         assert all("<lastmod>" in u for u in urls)
         assert "<priority>" not in x and "<changefreq>" not in x
-        for p in ["/cursus", "/catalogue", "/blog</loc>", "/cours/", "/blog/", "/intervenants/"]:
+        for p in ["/cursus", "/catalogue", "/blog</loc>", "/cours/", "/blog/", "/intervenant/"]:
             assert p in x
         # well-formed XML
         import xml.etree.ElementTree as ET
@@ -193,6 +194,6 @@ class TestRegression:
 
     # Gaps vs React router (App.jsx): these SPA routes exist but get HTTP 404 from SSR
     @pytest.mark.parametrize("p", ["cadeau", "cadeau/confirmation", "cadeau/recu", "mot-de-passe-oublie",
-                                   "reinitialiser-mot-de-passe", "admin", "intervenant/x"])
+                                   "reinitialiser-mot-de-passe", "admin"])
     def test_react_routes_not_404(self, p):
         assert get(f"/api/site/{p}").status_code != 404

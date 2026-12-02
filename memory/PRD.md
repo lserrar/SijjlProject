@@ -1,6 +1,6 @@
 # Sijill Project — PRD
 
-> Dernière mise à jour : **2 décembre 2026** — SEO Vague 1 complète : SSR léger par route + sitemap dynamique + robots.txt + 404 réel + redirect 301 legacy blog slugs
+> Dernière mise à jour : **décembre 2026** — SEO Vague 2 + correctifs prod : og-default.png (PNG 1200×630), /cursus = 7 cursus, bloc #sijill-seo aligné sur les H1/H2 visibles React, slugs blog recoupés au mot entier (v15o, anciens slugs conservés dans `legacy_slugs` → 301), toutes les /blog/mondeen-N en 301 (GET+HEAD), API /api/blog/{id|slug|legacy}, balises SSR `data-seo-ssr` retirées par React au montage (pas de doublons), #sijill-seo retiré après hydratation. Tests : iteration_38.json 104/104.
 
 ## Problème original
 Plateforme e-learning d'études islamiques "Sijill Project" avec :

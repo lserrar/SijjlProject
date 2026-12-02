@@ -1,0 +1,39 @@
+{
+  "summary": "SEO wave 2 verified directly on localhost:8001/api/site/*. Every item in the request passes: og-default.png (GET and HEAD) returns 200 image/png at 1200x630. /cursus has '7 cursus' in its description, the H1 'Les grandes voies du savoir islamique' and 7 H2s A–G that match /api/cursus. The home H1 is exact and its og:image is og-default.png. Each public page has exactly one <h1> in the server HTML, matching the React pages. All 50 /blog/mondeen-N URLs return 301 (GET and HEAD) to /blog/sijill-times-N-...; mondeen-45 points to the expected slug. The old legacy slug 301s to the new one, and the new slug returns 200 with Article JSON-LD. /api/blog/{slug|id|legacy} returns 200. The blog index has 50+ sijill-times links. The sitemap contains no 'mondeen'. The 404 page has og-default.png and noindex; /connexion is served raw. In the browser, clicking a blog card goes to /blog/<slug> and the article renders. 104/104 pytest tests pass (new wave-2 file plus wave-1 regression, whose outdated expectations I updated). Remaining issues: duplicate head tags after hydration on blog articles, a React og:image pointing to a 404, and some slugs that still end on a preposition.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "_blog_slugify / _SLUG_STOPWORDS", "issue": "Slugs are cut on whole words, but the stopword list is missing common prepositions, so some slugs still end mid-phrase. Example: mondeen-42 -> 'sijill-times-42-al-shadhili-meurt-dans-le-desert-egyptien-en-route-vers' (ends on 'vers'). Suggest adding vers, chez, sans, sous, entre(?), mais, leur, leurs, nous, vous, plus, peu. Also cut-offs like '...annoncent-une-nouvelle' (#1) and '...dictant-ses-dernieres' (#16) stop just before the noun."},
+      {"endpoint": "_lookup_blog_meta", "issue": "Does not filter is_active, so the server HTML for an inactive article can return 200 while /api/blog/{id} returns 404. Its lookup also ignores legacy_slugs, but those are already handled by the 301 redirect."},
+      {"endpoint": "_resolve_blog_slug", "issue": "The legacy-slug cache lasts 300 s with no invalidation, so after a blog re-sync or slug change, old URLs can 404 for up to 5 minutes."},
+      {"endpoint": "PUBLIC_PAGE_SEO['a-propos']", "issue": "The H1 is the same as the home H1 ('Comprendre, transmettre, penser la pluralité...'). This matches About.jsx, whose visible H1 is 'Comprendre, transmettre,' with the rest in a <p>, but it creates a duplicate H1 across the site. Editorial choice, so not changed."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Blog article head after hydration", "issue": "SEO.jsx (react-helmet) adds a second canonical, description, og:image and JSON-LD on top of the server-patched head. After loading /blog/sijill-times-45-... the DOM has 2 canonicals, 2 meta descriptions and 2 og:images. The React og:image is https://sijillproject.com/api/blog/image/mondeen-45, which returns 404. The React title adds ' | Sijill Project', so it differs from the server title. Static pages (cursus, home) do not duplicate. Suggest removing the og:image fallback to /api/blog/image/ in SEO.jsx (or using the /api/og-image URL the server uses) and deduplicating the server tags, e.g. by giving them data-rh or removing them when Helmet mounts.", "affected_selectors": ["link[rel=canonical]", "meta[property='og:image']", "meta[name=description]"]},
+      {"flow": "Relative 301 Location", "issue": "The redirect Location is '/blog/<slug>' (relative to the site root). This is correct in prod (nginx maps / to /api/site/), but on localhost/preview it leaves the /api/site prefix. Expected behaviour, noted only for awareness."}
+    ],
+    "design_issues": [
+      {"screen": "Header (all pages)", "issues": ["The top-right 'CONNEXION' button text is green on a green background and barely legible (pre-existing, not modified per instructions)"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_seo_wave2_og_slugs.py", "/app/backend/tests/test_seo_ssr_wave1.py", "/app/test_reports/pytest/pytest_seo_wave2.xml"],
+  "action_items": [
+    "Fix SEO.jsx on blog articles: the og:image fallback /api/blog/image/{id} returns 404, and Helmet duplicates the canonical, description, og and JSON-LD tags the server already wrote",
+    "Add more French prepositions/conjunctions (vers, chez, sans, sous, mais, leur(s), nous, plus...) to _SLUG_STOPWORDS. Re-running the v15o migration will regenerate the affected slugs and keep the old ones in legacy_slugs",
+    "Optional: filter is_active in _lookup_blog_meta; clear _BLOG_LEGACY_SLUG_CACHE when the blog re-syncs"
+  ],
+  "critical_code_review_comments": [
+    "server.py is 14k lines and should be split (SEO/SSR, blog and og-image could each be their own module)",
+    "_render_og_png caches every (title, subtitle) in memory with no limit; /api/og-image accepts any title, so the cache can grow without bound (memory DoS). Use an LRU cache",
+    "The 404 page uses _apply_seo_patch with path '' and then strips the canonical with a regex. This works but is fragile"
+  ],
+  "updated_files": ["/app/backend/tests/test_seo_wave2_og_slugs.py (new)", "/app/backend/tests/test_seo_ssr_wave1.py (updated outdated expectations: new titles, /intervenant/ singular in the sitemap, removed the non-route mon-compte and intervenant/x, a-propos excluded from the unique-H1 check)"],
+  "success_rate": {"backend": "100% (104/104)", "frontend": "100% of the requested flows (blog card click -> article renders; legacy URL redirects); 1 head-duplication/og:image integration issue"},
+  "seed_data_creation": "None. Read-only tests.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "website-react is only reachable at http://localhost:8001/api/site/* (the preview URL serves the Expo app). Run: cd /app/backend && python -m pytest tests/test_seo_wave2_og_slugs.py tests/test_seo_ssr_wave1.py -p no:xdist -o addopts=''. There are 50 blog articles with ids mondeen-1..50 and slugs sijill-times-N-*. Legacy slug example: sijill-times-45-amr-ibn-al-as-entre-en."
+}

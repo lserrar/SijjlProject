@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Helmet } from 'react-helmet-async'
 
 const SITE_URL = 'https://sijillproject.com'
@@ -6,7 +7,7 @@ export default function SEO({ title, description, path = '/', type = 'website', 
   const fullTitle = title ? `${title} | Sijill Project` : 'Sijill Project — Plateforme académique · Sciences islamiques'
   const desc = description || 'Parcours académiques en sciences islamiques. Philosophie, théologie, droit, littérature et spiritualité.'
   const url = `${SITE_URL}${path}`
-  const imageUrl = article?.image_url || `${SITE_URL}/api/blog/image/${article?.id || ''}`
+  const imageUrl = article?.image_url || `${SITE_URL}/api/og-image?title=${encodeURIComponent((article?.title || '').slice(0, 80))}`
   const kw = keywords || (article?.tags || []).join(', ')
 
   const jsonLd = article ? {
@@ -23,6 +24,10 @@ export default function SEO({ title, description, path = '/', type = 'website', 
     'inLanguage': 'fr',
     'mainEntityOfPage': { '@type': 'WebPage', '@id': url },
   } : null
+
+  useEffect(() => {
+    document.querySelectorAll('head [data-seo-ssr]').forEach(el => el.remove())
+  }, [])
 
   return (
     <Helmet>

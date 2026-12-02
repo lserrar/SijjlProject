@@ -9954,6 +9954,8 @@ async def get_manifest(request: Request):
 _SLUG_STOPWORDS = {
     'de', 'du', 'des', 'la', 'le', 'les', 'et', 'en', 'au', 'aux', 'un', 'une', 'son', 'sa', 'ses',
     'sur', 'par', 'pour', 'dans', 'avec', 'il', 'elle', 'ils', 'qui', 'que', 'ou', 'est', 'ce', 'se', 'ne',
+    'vers', 'chez', 'sans', 'sous', 'entre', 'mais', 'leur', 'leurs', 'nous', 'vous', 'plus', 'peu', 'ses', 'dont',
+    'nouvelle', 'nouveau', 'dernier', 'dernieres', 'derniers', 'derniere', 'premier', 'premiere', 'grand', 'grande',
 }
 
 def _blog_slugify(title: str, number=None, fallback_id: str = '', max_len: int = 60) -> str:
@@ -13766,17 +13768,17 @@ def _apply_seo_patch(index_html: str, path_key: str, meta: dict) -> str:
     json_ld_list = meta.get('json_ld') or []
 
     # 1) Head rewrite — replace existing title, meta description, canonical, OG.
-    head_additions = f"""<meta property="og:type" content="{_seo_esc(meta.get('og_type') or 'website')}" />
-    <meta property="og:site_name" content="Sijill Project" />
-    <meta property="og:locale" content="fr_FR" />
-    <meta property="og:title" content="{_seo_esc(title)}" />
-    <meta property="og:description" content="{_seo_esc(desc)}" />
-    <meta property="og:url" content="{canonical}" />
-    <meta property="og:image" content="{_seo_esc(og_image)}" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="{_seo_esc(title)}" />
-    <meta name="twitter:description" content="{_seo_esc(desc)}" />
-    <meta name="twitter:image" content="{_seo_esc(og_image)}" />"""
+    head_additions = f"""<meta property="og:type" content="{_seo_esc(meta.get('og_type') or 'website')}" data-seo-ssr="1" />
+    <meta property="og:site_name" content="Sijill Project" data-seo-ssr="1" />
+    <meta property="og:locale" content="fr_FR" data-seo-ssr="1" />
+    <meta property="og:title" content="{_seo_esc(title)}" data-seo-ssr="1" />
+    <meta property="og:description" content="{_seo_esc(desc)}" data-seo-ssr="1" />
+    <meta property="og:url" content="{canonical}" data-seo-ssr="1" />
+    <meta property="og:image" content="{_seo_esc(og_image)}" data-seo-ssr="1" />
+    <meta name="twitter:card" content="summary_large_image" data-seo-ssr="1" />
+    <meta name="twitter:title" content="{_seo_esc(title)}" data-seo-ssr="1" />
+    <meta name="twitter:description" content="{_seo_esc(desc)}" data-seo-ssr="1" />
+    <meta name="twitter:image" content="{_seo_esc(og_image)}" data-seo-ssr="1" />"""
 
     out = index_html
     # Strip ALL existing OG/Twitter/canonical tags to avoid duplicates.
@@ -13786,16 +13788,16 @@ def _apply_seo_patch(index_html: str, path_key: str, meta: dict) -> str:
     # Replace title and description.
     out = _re.sub(r'<title>.*?</title>', f'<title>{_seo_esc(title)}</title>', out, count=1, flags=_re.DOTALL)
     if _re.search(r'<meta\s+name="description"[^>]*?/>', out):
-        out = _re.sub(r'<meta\s+name="description"[^>]*?/>', f'<meta name="description" content="{_seo_esc(desc)}" />', out, count=1)
+        out = _re.sub(r'<meta\s+name="description"[^>]*?/>', f'<meta name="description" content="{_seo_esc(desc)}" data-seo-ssr="1" />', out, count=1)
     else:
-        out = out.replace("</head>", f'    <meta name="description" content="{_seo_esc(desc)}" />\n  </head>', 1)
+        out = out.replace("</head>", f'    <meta name="description" content="{_seo_esc(desc)}" data-seo-ssr="1" />\n  </head>', 1)
     # Insert canonical + OG block just before </head>.
-    out = out.replace("</head>", f'    <link rel="canonical" href="{canonical}" />\n    {head_additions}\n  </head>', 1)
+    out = out.replace("</head>", f'    <link rel="canonical" href="{canonical}" data-seo-ssr="1" />\n    {head_additions}\n  </head>', 1)
 
     # JSON-LD scripts (one per schema). Rendered compact to avoid HTML surprises.
     if json_ld_list:
         jsonld_html = '\n'.join(
-            f'    <script type="application/ld+json">{_json_mod.dumps(obj, ensure_ascii=False, separators=(",", ":"))}</script>'
+            f'    <script type="application/ld+json" data-seo-ssr="1">{_json_mod.dumps(obj, ensure_ascii=False, separators=(",", ":"))}</script>'
             for obj in json_ld_list
         )
         out = out.replace("</head>", f'{jsonld_html}\n  </head>', 1)
@@ -13849,7 +13851,7 @@ async def _resolve_blog_slug(path_slug: str) -> tuple[str, bool]:
     import time as _t
     global _BLOG_LEGACY_SLUG_CACHE, _BLOG_LEGACY_SLUG_CACHE_AT
     now = _t.time()
-    if now - _BLOG_LEGACY_SLUG_CACHE_AT > 300 or not _BLOG_LEGACY_SLUG_CACHE:
+    if now - _BLOG_LEGACY_SLUG_CACHE_AT > 60 or not _BLOG_LEGACY_SLUG_CACHE:
         cache: dict = {}
         async for a in db.blog_articles.find({}, {"_id": 0, "id": 1, "slug": 1, "legacy_slugs": 1}):
             aid = a.get('id')
@@ -13870,7 +13872,7 @@ async def _resolve_blog_slug(path_slug: str) -> tuple[str, bool]:
 async def _lookup_blog_meta(slug: str) -> dict | None:
     """Fetch SEO meta dict for a blog article by slug OR legacy id."""
     article = await db.blog_articles.find_one(
-        {"$or": [{"slug": slug}, {"id": slug}]},
+        {"$or": [{"slug": slug}, {"id": slug}], "is_active": True},
         {"_id": 0},
     )
     if not article:
