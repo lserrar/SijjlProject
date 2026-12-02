@@ -1,0 +1,36 @@
+{
+  "summary": "Backend test of SEO SSR Wave 1 via localhost:8001 (pytest /app/backend/tests/test_seo_ssr_wave1.py, 33 tests). Every item in the review request passes: per-route title/description/canonical/og:url/H1 for home, cursus, catalogue, blog, intervenants, tarification, a-propos and mentions-legales. Titles, H1s and descriptions are all unique. Canonicals have no trailing slash, including /cursus/. There are no duplicate OG/Twitter/description tags. The dynamic course page cours-al-kindi works, and blog articles and scholars picked from the sitemap work. Unknown pages, /cours/nope-xyz and /blog/nope return 404 with noindex, nofollow. Private routes are served as the raw SPA. robots.txt and sitemap.xml are correct (well-formed XML, >100 urls, lastmod YYYY-MM-DD, no priority or changefreq). Regression checks pass: health, course resources (biblio) and audio stream-url, which need an auth token. I found 2 real bugs: several real React routes get HTTP 404, and the sitemap uses the wrong scholar URL prefix.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "GET /api/site/cadeau, /api/site/cadeau/confirmation, /api/site/cadeau/recu", "issue": "These routes exist in the React app (App.jsx) and are used in the product: the Stripe gift success_url and cancel_url (server.py ~12347) and the redeem email link (~12433). They are not in PUBLIC_PAGE_SEO or PRIVATE_SPA_ROUTES, which list 'gift-*'/'checkout-*' names that the React app does not use. They now return HTTP 404 with the 404 page (noindex, hidden 'Cette page n'existe pas' H1). The browser still renders the SPA because index.html assets are included, but the status is wrong for paid-user landing pages, and monitoring will report 404s.", "priority": "HIGH"},
+      {"endpoint": "GET /api/site/sitemap.xml + /api/site/intervenant/{id}", "issue": "The React route is /intervenant/:scholarId (singular). Intervenants.jsx and CourseDetail.jsx link to /intervenant/{id}. The sitemap and SSR handler use /intervenants/{id} (plural), which has no React route, so Google is sent URLs that render an empty page. The real /intervenant/{id} URL returns HTTP 404 with noindex, so scholar pages will be de-indexed.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "GET /api/site/mot-de-passe-oublie, /api/site/reinitialiser-mot-de-passe, /api/site/admin", "issue": "These are real React routes (the Login.jsx link goes to /mot-de-passe-oublie) but they return HTTP 404. PRIVATE_SPA_ROUTES lists 'forgot-password', which the React app does not use. Add them, plus 'cadeau' and 'ressource', to PRIVATE_SPA_ROUTES or to the public set."},
+      {"endpoint": "GET /api/site/ressource/{type}/{id}", "issue": "This React route (ResourceViewer) returns 404. It is not in any list."},
+      {"endpoint": "_render_404", "issue": "The canonical is removed, but og:url still says https://sijillproject.com (the home URL) on 404 pages. This is cosmetic."},
+      {"endpoint": "_lookup_course_meta", "issue": "It does not filter on is_active, but the sitemap does. Inactive courses still return 200 with an indexable patched page."},
+      {"endpoint": "sitemap_xml", "issue": "Slugs and ids are not XML-escaped. An '&' in a slug would break the XML. They are well-formed today."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/test_seo_ssr_wave1.py", "/app/test_reports/pytest/seo_wave1.xml"],
+  "action_items": [
+    "Line up the SSR route tables with website-react/src/App.jsx. Add cadeau (covers cadeau/confirmation and cadeau/recu), mot-de-passe-oublie, reinitialiser-mot-de-passe, admin and ressource to PRIVATE_SPA_ROUTES. Remove or keep the unused gift-*/checkout-*/forgot-password names.",
+    "Use one scholar URL prefix everywhere. Either change the sitemap and the SSR handler to /intervenant/{id} (singular, which matches React), or add a React route /intervenants/:scholarId and update the links. The SSR handler should accept the prefix React uses.",
+    "Optional: remove og:url on 404 pages, filter inactive courses in _lookup_course_meta, and XML-escape the sitemap <loc>."
+  ],
+  "critical_code_review_comments": [
+    "The SSR route registry is hand-written and has already drifted from the React router. Consider a test or shared list that checks every App.jsx route is classified.",
+    "server.py is about 13.8k lines. The SEO/SSR block (about 450 lines) should move to its own module (for example seo_ssr.py).",
+    "index.html is read from disk on every request. Cache it in memory, keyed on mtime.",
+    "The regex head rewrite depends on the '/>' self-closing style in the current Vite index.html. If a future build drops it, duplicate canonical/OG tags would silently come back. The duplicate-tag test covers this."
+  ],
+  "updated_files": ["/app/backend/tests/test_seo_ssr_wave1.py"],
+  "success_rate": {"backend": "100% of requested items (26/26); 7 extra route-coverage tests fail because of the 404 gap above", "frontend": "not tested"},
+  "test_credentials": "loubna.serrar@gmail.com / Admin123! (from /app/memory/test_credentials.md), used only for the resources and stream-url regression checks",
+  "seed_data_creation": "None. Tests were read-only.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_seo_ssr_wave1.py -p no:xdist -q. Tests hit localhost:8001 directly, as the review asked. test_react_routes_not_404 is expected to pass once the route lists are fixed. og-default.png is missing on purpose (Wave 2). Legacy blog 301 is not testable because slug==id for all articles right now."
+}

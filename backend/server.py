@@ -13432,7 +13432,8 @@ async def sitemap_xml():
         if not s.get('id'):
             continue
         lastmod = _iso(s.get('updated_at') or s.get('created_at'))
-        urls.append(f"  <url><loc>{base}/intervenants/{s['id']}</loc><lastmod>{lastmod}</lastmod></url>")
+        # React route is /intervenant/:scholarId (singular). Matches App.jsx.
+        urls.append(f"  <url><loc>{base}/intervenant/{s['id']}</loc><lastmod>{lastmod}</lastmod></url>")
 
     xml = f"""<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
@@ -13536,13 +13537,15 @@ PUBLIC_PAGE_SEO = {
     },
 }
 
-# Private SPA routes (members area) — we still serve index.html untouched so
-# the React app renders, but we neither patch SEO nor index them.
+# Private SPA routes (members area + landing) — we still serve index.html untouched so
+# the React app renders, but we neither patch SEO nor index them. Names match
+# the ACTUAL React routes declared in website-react/src/App.jsx.
 PRIVATE_SPA_ROUTES = {
-    "connexion", "inscription", "forgot-password", "reset-password",
-    "mon-compte", "dashboard", "profil", "preferences",
-    "gift", "gift-purchase", "gift-confirmation", "gift-redeem",
-    "checkout", "checkout-success", "checkout-cancel",
+    "connexion", "inscription",
+    "mot-de-passe-oublie", "reset-password", "reinitialiser-mot-de-passe",
+    "admin",
+    "cadeau",           # /cadeau, /cadeau/confirmation, /cadeau/recu
+    "ressource",        # /ressource/:type/:resourceId (ResourceViewer)
 }
 
 def _seo_esc(s: str) -> str:
@@ -13619,9 +13622,11 @@ def _render_404(index_html: str, path_requested: str) -> str:
         "links": [("Accueil Sijill", "/"), ("Catalogue des cours", "/catalogue"), ("Les cursus", "/cursus"), ("Sijill Times", "/blog"), ("Intervenants", "/intervenants")],
     }
     out = _apply_seo_patch(index_html, "", meta)
-    # Overwrite the canonical/OG URL + add a noindex robots meta.
+    # Overwrite the canonical/OG URL + add a noindex robots meta. Since this
+    # isn't the home page, we also strip og:url to avoid lying about identity.
     import re as _re
     out = _re.sub(r'<link\s+rel="canonical"[^>]*?/>', '', out, count=1)
+    out = _re.sub(r'\s*<meta\s+property="og:url"[^>]*?/>', '', out)
     out = out.replace("</head>", '    <meta name="robots" content="noindex, nofollow" />\n  </head>', 1)
     return out
 
@@ -13682,8 +13687,11 @@ async def _lookup_blog_meta(slug: str) -> dict | None:
 
 
 async def _lookup_course_meta(course_id: str) -> dict | None:
-    """Fetch SEO meta dict for a course."""
-    course = await db.courses.find_one({"id": course_id}, {"_id": 0})
+    """Fetch SEO meta dict for a course. Skips courses flagged is_active=False."""
+    course = await db.courses.find_one(
+        {"id": course_id, "is_active": {"$ne": False}},
+        {"_id": 0},
+    )
     if not course:
         return None
     import re as _re
@@ -13760,12 +13768,12 @@ async def serve_website_spa(full_path: str):
         patched = _apply_seo_patch(index_html, f"cours/{course_id}", meta)
         return Response(content=patched, media_type="text/html")
 
-    # 4) Scholar detail (dynamic, lightweight meta)
-    if norm.startswith("intervenants/"):
-        scholar_id = norm[len("intervenants/"):].split("/", 1)[0]
+    # 4) Scholar detail (dynamic, lightweight meta) — React uses SINGULAR /intervenant/:id
+    if norm.startswith("intervenant/"):
+        scholar_id = norm[len("intervenant/"):].split("/", 1)[0]
         scholar = await db.scholars.find_one({"id": scholar_id}, {"_id": 0, "name": 1, "bio": 1, "photo": 1})
         if not scholar:
-            return Response(content=_render_404(index_html, f"/intervenants/{scholar_id}"), media_type="text/html", status_code=404)
+            return Response(content=_render_404(index_html, f"/intervenant/{scholar_id}"), media_type="text/html", status_code=404)
         name = scholar.get('name') or 'Intervenant'
         bio = (scholar.get('bio') or '').strip()
         meta = {
@@ -13777,7 +13785,7 @@ async def serve_website_spa(full_path: str):
             "links": [("Tous les intervenants", "/intervenants"), ("Catalogue des cours", "/catalogue"), ("Accueil", "/")],
             "og_image": scholar.get('photo') or SEO_DEFAULT_OG_IMAGE,
         }
-        patched = _apply_seo_patch(index_html, f"intervenants/{scholar_id}", meta)
+        patched = _apply_seo_patch(index_html, f"intervenant/{scholar_id}", meta)
         return Response(content=patched, media_type="text/html")
 
     # 5) Known public static route

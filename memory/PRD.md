@@ -1,6 +1,6 @@
 # Sijill Project — PRD
 
-> Dernière mise à jour : **22 juin 2026** — Sync R2 pour cours Ibn Khaldūn (inclassables/falsafa) + fixes audio streaming (file_key backfill) + titres dynamiques biblios sur ressources DB-enregistrées
+> Dernière mise à jour : **2 décembre 2026** — SEO Vague 1 complète : SSR léger par route + sitemap dynamique + robots.txt + 404 réel + redirect 301 legacy blog slugs
 
 ## Problème original
 Plateforme e-learning d'études islamiques "Sijill Project" avec :
@@ -41,6 +41,17 @@ docker-compose.yml  → mongodb, backend, nginx (custom build), certbot
 - Docker/Docker Hub
 
 ## Ce qui fonctionne
+- ✅ **SEO Vague 1 — SSR léger par route** (2 déc 2026) :
+  - `backend/server.py` : nouveau registre `PUBLIC_PAGE_SEO` (10 routes statiques) + `_apply_seo_patch()` qui réécrit `<title>`/`<meta description>`/`<link rel=canonical>`/OG/Twitter et injecte un `<section id="sijill-seo">` (H1 + H2 + narratif + vrais `<a href>` internes) juste avant `<div id="root">`, caché visuellement (`position:absolute;left:-10000px;`).
+  - Routes dynamiques `/cours/:id`, `/blog/:slug`, `/intervenant/:id` (singulier — aligné avec React Router) utilisent les données Mongo.
+  - 404 réel sur URLs inconnues avec `<meta name="robots" content="noindex, nofollow">`.
+  - Sitemap dynamique : static pages + cours actifs + articles blog + intervenants, `<lastmod>` réel, sans `<priority>` ni `<changefreq>`.
+  - `robots.txt` : `Disallow /connexion`, `/inscription`, `/api/` + `Sitemap: https://sijillproject.com/sitemap.xml`.
+  - Routes privées (connexion, inscription, cadeau, cadeau/confirmation, cadeau/recu, mot-de-passe-oublie, reinitialiser-mot-de-passe, admin, ressource) retournent le SPA brut (200) sans bloc SEO.
+  - Redirect 301 legacy `/blog/{id}` → `/blog/{slug}` avec cache in-process 5 min (actif si l'article a un `slug` distinct de `id`).
+  - **Vérifications curl** : 7/7 critères user PASS. Testing_agent 29/33 (4 bordures sémantiques).
+  - **Vague 2** (prochaine session) : JSON-LD avancé Course/Article/Organization/WebSite, génération slugs descriptifs pour les articles, endpoint `/api/og-image` auto-générant PNG 1200×630 avec Pillow.
+
 - ✅ **Cours Ibn Khaldūn (Cédric Molino) synchronisé R2** (22 juin 2026) :
   - `cours-falsafa-inclassables` : v14 seed corrigé, `r2_prefix` désormais `cursus-a-falsafa/inclassables/ibn-khaldun-philosophie/` (au lieu de l'ancien dossier fantôme `07-inclassables/`).
   - Migration `v15l` étendue : écrit `file_key`, `r2_audio_key`, `r2_key` en parallèle + flip `is_placeholder=False`. Condition `$or` élargie pour ré-appliquer sur des docs déjà partiellement liés.
