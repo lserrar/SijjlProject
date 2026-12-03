@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { purchaseGiftCard, getPreregistrationCount } from '../api'
+import { purchaseGiftCard, getPreregistrationCount, SITE_ORIGIN } from '../api'
 
 export default function GiftPurchase() {
   const [plan, setPlan] = useState('founder_yearly')
@@ -31,7 +31,7 @@ export default function GiftPurchase() {
       const res = await purchaseGiftCard({
         ...form,
         plan_id: plan,
-        origin_url: window.location.origin + '/api/site',
+        origin_url: SITE_ORIGIN,
       })
       if (res?.url) window.location.href = res.url
       else setError('Réponse Stripe inattendue.')

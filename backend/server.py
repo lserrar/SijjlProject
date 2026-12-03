@@ -1144,7 +1144,10 @@ async def forgot_password(body: ForgotPasswordRequest):
                 user_name=user.get('name', 'Utilisateur'),
                 reset_link=reset_link
             )
-            logger.info(f"Password reset email sent: email={email}, success={result.get('success')}")
+            if result.get('success'):
+                logger.info(f"Password reset email sent: email={email}")
+            else:
+                logger.error(f"Password reset email FAILED: email={email}, error={result.get('error')}")
         else:
             logger.warning(f"Email not configured - reset token generated but not sent: {email}")
     
@@ -12870,6 +12873,20 @@ async def subscription_checkout(body: CheckoutRequest, request: Request):
         raise HTTPException(500, f"Erreur Stripe: {str(e)}")
 
 
+@api_router.get("/subscription/confirm")
+async def subscription_confirm(session_id: str, request: Request):
+    """Called by the /payment/success page: syncs the subscription straight from Stripe."""
+    user = await get_current_user(request)
+    if not user:
+        raise HTTPException(401, "Authentification requise")
+    try:
+        return await stripe_subs.confirm_checkout_session(db, session_id=session_id, user_id=user['user_id'])
+    except PermissionError:
+        raise HTTPException(403, "Session de paiement invalide")
+    except stripe_sdk.error.InvalidRequestError:
+        raise HTTPException(404, "Session de paiement introuvable")
+
+
 @api_router.post("/stripe/webhook")
 async def stripe_subscription_webhook(request: Request):
     """Verified Stripe webhook for Phase B subscription events.
@@ -13533,6 +13550,7 @@ async def robots_txt():
 Allow: /
 Disallow: /connexion
 Disallow: /inscription
+Disallow: /payment/
 Disallow: /api/
 
 Sitemap: https://sijillproject.com/sitemap.xml
@@ -13717,6 +13735,7 @@ PRIVATE_SPA_ROUTES = {
     "admin",
     "cadeau",           # /cadeau, /cadeau/confirmation, /cadeau/recu
     "ressource",        # /ressource/:type/:resourceId (ResourceViewer)
+    "payment",          # /payment/success, /payment/cancel (Stripe return pages)
 }
 
 def _seo_esc(s: str) -> str:

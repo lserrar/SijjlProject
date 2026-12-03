@@ -319,6 +319,28 @@ async def _on_checkout_completed(db, session: dict):
     )
 
 
+async def confirm_checkout_session(db, *, session_id: str, user_id: str) -> dict:
+    """Sync a finished Checkout session directly from Stripe (doesn't wait for the webhook)."""
+    _ensure_api_key()
+    session = stripe.checkout.Session.retrieve(session_id)
+    if session.get('client_reference_id') != user_id:
+        raise PermissionError('Session does not belong to this user')
+    if session.get('status') == 'complete' and session.get('subscription'):
+        await _on_checkout_completed(db, session)
+        await _on_subscription_upserted(db, stripe.Subscription.retrieve(session['subscription']))
+    sub = await db.subscriptions.find_one(
+        {'user_id': user_id, 'stripe_subscription_id': session.get('subscription')}, {'_id': 0}
+    ) if session.get('subscription') else None
+    return {
+        'session_status': session.get('status'),
+        'payment_status': session.get('payment_status'),
+        'active': bool(sub and sub.get('status') in ('active', 'trialing')),
+        'plan_id': (sub or {}).get('plan_id') or (session.get('metadata') or {}).get('plan_id'),
+        'interval': (sub or {}).get('interval'),
+        'current_period_end': sub['current_period_end'].isoformat() if sub and sub.get('current_period_end') else None,
+    }
+
+
 async def _on_subscription_upserted(db, sub: dict):
     """Create or update the user's subscription record + grant access."""
     sub_id = sub.get('id')

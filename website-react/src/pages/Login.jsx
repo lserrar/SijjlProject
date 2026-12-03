@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { login } from '../api'
 import { useAuth } from '../AuthContext'
 
@@ -10,6 +10,8 @@ export default function Login() {
   const [loading, setLoading] = useState(false)
   const { loginUser } = useAuth()
   const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const next = params.get('next')
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -18,7 +20,7 @@ export default function Login() {
     try {
       const data = await login(email, password)
       loginUser(data.token, data.user)
-      navigate('/')
+      navigate(next && next.startsWith('/') && !next.startsWith('//') ? next : '/')
     } catch (err) {
       setError(err.message)
     } finally {

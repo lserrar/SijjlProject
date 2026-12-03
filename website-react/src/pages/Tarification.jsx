@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../AuthContext'
-import { apiFetch } from '../api'
+import { apiFetch, SITE_ORIGIN } from '../api'
 
 /**
  * Page Tarification — 3 cartes : Standard / Fondateur / Cadeau.
@@ -33,7 +33,7 @@ export default function Tarification() {
         method: 'POST',
         body: JSON.stringify({
           plan_id: planId,
-          origin_url: window.location.origin + '/api/site',
+          origin_url: SITE_ORIGIN,
         }),
       })
       if (res?.url) window.location.href = res.url

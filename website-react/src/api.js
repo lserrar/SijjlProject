@@ -1,5 +1,12 @@
 const API_BASE = window.location.origin + '/api';
 
+// Public site root (prod build uses base "/", preview uses "/api/site") — used for Stripe return URLs.
+export const SITE_ORIGIN = window.location.origin + (import.meta.env.VITE_BASE_PATH || '/api/site').replace(/\/$/, '');
+
+export async function confirmSubscription(sessionId) {
+  return apiFetch(`/subscription/confirm?session_id=${encodeURIComponent(sessionId)}`);
+}
+
 export async function apiFetch(path, options = {}) {
   const token = localStorage.getItem('sijill_token');
   const headers = { ...options.headers };

@@ -27,6 +27,8 @@ import GiftPurchase from './pages/GiftPurchase'
 import GiftConfirmation from './pages/GiftConfirmation'
 import GiftRedeem from './pages/GiftRedeem'
 import Tarification from './pages/Tarification'
+import PaymentSuccess from './pages/PaymentSuccess'
+import PaymentCancel from './pages/PaymentCancel'
 
 export default function App() {
   return (
@@ -56,6 +58,8 @@ export default function App() {
           <Route path="/conditions-utilisation" element={<CGU />} />
           <Route path="/admin" element={<AdminPanel />} />
           <Route path="/tarification" element={<Tarification />} />
+          <Route path="/payment/success" element={<PaymentSuccess />} />
+          <Route path="/payment/cancel" element={<PaymentCancel />} />
           <Route path="/cadeau" element={<GiftPurchase />} />
           <Route path="/cadeau/confirmation" element={<GiftConfirmation />} />
           <Route path="/cadeau/recu" element={<GiftRedeem />} />
