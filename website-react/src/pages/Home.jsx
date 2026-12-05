@@ -1,11 +1,12 @@
 import { useState, useEffect, useRef } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { getCursus, getCourses, preregister } from '../api'
+import { getCursus, getCourses, getCatalogue, preregister } from '../api'
 import { getCursusColor, getCursusLetter } from '../constants'
 
 export default function Home() {
   const [cursus, setCursus] = useState([])
   const [featuredCourses, setFeaturedCourses] = useState([])
+  const [courseCount, setCourseCount] = useState(null)
   const [prenom, setPrenom] = useState('')
   const [email, setEmail] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -23,6 +24,7 @@ export default function Home() {
         })
       }
     })
+    getCatalogue().then(items => setCourseCount(new Set((items || []).filter(it => !it.recruiting).map(it => it.course_id)).size)).catch(() => {})
   }, [])
 
   useEffect(() => {
@@ -81,7 +83,7 @@ export default function Home() {
             <div className="hero-stat-label">Cursus</div>
           </div>
           <div>
-            <div className="hero-stat-value">{featuredCourses.length ? '24+' : '24'}</div>
+            <div className="hero-stat-value" data-testid="hero-stat-courses">{courseCount ?? '…'}</div>
             <div className="hero-stat-label">Cours</div>
           </div>
           <div>
@@ -100,7 +102,7 @@ export default function Home() {
         <p className="featured-quote-text">
           &laquo;&nbsp;L'histoire consiste &agrave; m&eacute;diter, &agrave; rechercher la v&eacute;rit&eacute;, &agrave; expliquer les causes et les origines des &eacute;v&eacute;nements. Elle prend ainsi racine dans la philosophie, dont elle doit &ecirc;tre compt&eacute;e comme une branche.&nbsp;&raquo;
         </p>
-        <span className="featured-quote-author">Ibn Khald&ucirc;n (al-Muqaddima)</span>
+        <span className="featured-quote-author">Ibn Khaldūn (al-Muqaddima)</span>
       </section>
 
       {/* Cursus section */}

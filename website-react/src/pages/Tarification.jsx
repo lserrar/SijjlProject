@@ -119,7 +119,7 @@ export default function Tarification() {
           equivalent={prices.standard.equivalent}
           highlight={false}
           features={[
-            'Accès illimité aux 22 cours du catalogue Mai 2026',
+            'Accès illimité à tous les cours du catalogue',
             'Enregistrements audio de chaque épisode (40 min) en streaming',
             'Scripts des cours en téléchargement',
             'Bibliographies, glossaires et frises chronologiques',

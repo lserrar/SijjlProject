@@ -1508,6 +1508,28 @@ async def get_scholar(scholar_id: str):
 
 # ─── Course Routes ──────────────────────────────────────────────────────────
 
+_FR_MONTH_NUM = {'janvier': 1, 'février': 2, 'fevrier': 2, 'mars': 3, 'avril': 4, 'mai': 5, 'juin': 6, 'juillet': 7,
+                 'août': 8, 'aout': 8, 'septembre': 9, 'octobre': 10, 'novembre': 11, 'décembre': 12, 'decembre': 12}
+
+
+def drop_past_date_label(label):
+    """'juillet 2026', 'sept. 2026', '2026-07-01', 'mars 2026 → mai 2026' → None once that month is over."""
+    if not label or not isinstance(label, str):
+        return label
+    last = label.split('→')[-1].strip().lower()
+    iso = re.match(r'^(\d{4})-(\d{2})', last)
+    if iso:
+        ym = (int(iso.group(1)), int(iso.group(2)))
+    else:
+        m = re.search(r'([a-zéèûôàç]+)\.?\s+(\d{4})\s*$', last)
+        month = next((n for k, n in _FR_MONTH_NUM.items() if m and k.startswith(m.group(1))), None) if m else None
+        if not month:
+            return label
+        ym = (int(m.group(2)), month)
+    now = datetime.now(timezone.utc)
+    return None if ym < (now.year, now.month) else label
+
+
 @api_router.get("/catalogue")
 async def get_catalogue():
     """Public catalogue view: returns module-level granularity for multi-module launch courses,
@@ -1623,7 +1645,7 @@ async def get_catalogue():
         course_modules = mods_by_course.get(c['id'], [])
         # Compute the date that will appear on this course's cards (used for both
         # module-level rows and the course-level fallback row).
-        effective_date = _effective_available_date(c, ep_dates_per_course.get(c['id'], []))
+        effective_date = drop_past_date_label(_effective_available_date(c, ep_dates_per_course.get(c['id'], [])))
         # Decide whether to split this course into per-module cards.
         # Only do so when at least 2 modules carry actual content (audios)
         # OR are explicitly flagged `is_launch_catalog`. Otherwise show a
@@ -1728,6 +1750,7 @@ async def get_courses(request: Request, topic: Optional[str] = None, level: Opti
     for c in courses:
         if c.get('title'):
             c['title'] = clean_title(c['title'])
+        c['available_date'] = drop_past_date_label(c.get('available_date'))
         if c.get('youtube_url'):
             has_access = False
             if user:
@@ -1782,6 +1805,7 @@ async def get_course(course_id: str, request: Request):
         raise HTTPException(404, "Cours non trouvé")
     if c.get('title'):
         c['title'] = clean_title(c['title'])
+    c['available_date'] = drop_past_date_label(c.get('available_date'))
     # Live-sync scholar_name from scholars collection (single source of truth).
     # The denormalised field on courses can drift when an admin renames a prof.
     # Includes primary + co-intervenants joined by " · ".
@@ -4015,13 +4039,13 @@ async def seed_data():
         'cours-hadith': 'Hassan Chahdi',
         'cours-historiographie': 'Mehdi Ghouirgate',
         'cours-art': 'Camille Grandpierre',
-        'cours-sciences': 'Marouane Ben Miled · Meyssa Ben Saad',
+        'cours-sciences': 'Marouane Ben Miled · Meyssa Ben Saâd',
         'cours-traduction': 'Meryem Sebti',
         'cours-falsafa-grands': 'Meryem Sebti',
         'cours-falsafa-occident': 'Yassir Mechelloukh',
         'cours-falsafa-persan': 'Sajjad Rizvi',
-        'cours-inclassables': 'Cédric Molino-Mochetto',
-        'cours-soufisme': 'Gregory Vandamme',
+        'cours-inclassables': 'Cédric Molino-Machetto',
+        'cours-soufisme': 'Grégory Vandamme',
         'cours-philo-juive': 'Géraldine Roux',
     }
     for cid, sname in SCHOLAR_BY_COURSE.items():
@@ -4982,7 +5006,7 @@ async def seed_data():
             # D. Arts (launch)
             ('cours-art',                'cursus-arts', 1, True, False, None,        False, None, None, None),
             ('cours-maths-arabes',       'cursus-arts', 2, True, True,  'mai 2026',  False, 'Histoire des mathématiques arabes', 'Marouane Ben Miled', "Trois épisodes consacrés à l'histoire des mathématiques arabes."),
-            ('cours-sciences-naturelles','cursus-arts', 3, True, True,  'mai 2026',  False, 'Histoire des sciences naturelles', 'Meyssa Ben Saad', "Introduction à l'histoire des sciences naturelles arabes — al-Jāḥiẓ et la classification des animaux."),
+            ('cours-sciences-naturelles','cursus-arts', 3, True, True,  'mai 2026',  False, 'Histoire des sciences naturelles', 'Meyssa Ben Saâd', "Introduction à l'histoire des sciences naturelles arabes — al-Jāḥiẓ et la classification des animaux."),
             # E. Falsafa (launch)
             ('cours-traduction',         'cursus-falsafa', 1, True, False, None,        False, None, None, None),
             ('cours-al-kindi',           'cursus-falsafa', 2, True, False, None,        False, None, None, None),
@@ -5187,12 +5211,12 @@ async def seed_data():
             ('cours-kalam',        3, "Histoire du Kalām — Épisode 3",                                              'Ilyas Harifi'),
             ('cours-kalam',        4, "Histoire du Kalām — Épisode 4",                                              'Ilyas Harifi'),
             ('cours-kalam',        5, "Histoire du Kalām — Épisode 5",                                              'Ilyas Harifi'),
-            ('cours-fiqh',         1, "Introduction au droit musulman",                                             'Dr. Yannis Mahil'),
-            ('cours-fiqh',         2, "Introduction au droit musulman — L'Ijtihad",                                 'Dr. Yannis Mahil'),
-            ('cours-fiqh',         3, "Histoire du droit musulman : périodisation et historiographie",              'Dr. Yannis Mahil'),
-            ('cours-fiqh',         4, "Uṣūl al-fiqh I : définition, histoire et sources primaires",                 'Dr. Yannis Mahil'),
-            ('cours-fiqh',         5, "Uṣūl al-fiqh II : le qiyās et les sources méthodologiques secondaires",      'Dr. Yannis Mahil'),
-            ('cours-fiqh',         6, "Ijtihad contemporain et Maqāṣid al-sharīʿa",                                 'Dr. Yannis Mahil'),
+            ('cours-fiqh',         1, "Introduction au droit musulman",                                             'Yannis Mahil'),
+            ('cours-fiqh',         2, "Introduction au droit musulman — L'Ijtihad",                                 'Yannis Mahil'),
+            ('cours-fiqh',         3, "Histoire du droit musulman : périodisation et historiographie",              'Yannis Mahil'),
+            ('cours-fiqh',         4, "Uṣūl al-fiqh I : définition, histoire et sources primaires",                 'Yannis Mahil'),
+            ('cours-fiqh',         5, "Uṣūl al-fiqh II : le qiyās et les sources méthodologiques secondaires",      'Yannis Mahil'),
+            ('cours-fiqh',         6, "Ijtihad contemporain et Maqāṣid al-sharīʿa",                                 'Yannis Mahil'),
             # ─── C. Sciences islamiques ───
             ('cours-coran',        1, "Histoire de la constitution du Coran",                                       'Mehdi Azaiez'),
             ('cours-hadith',       1, "Le corpus du hadith — Épisode 1",                                            'Hassan Chahdi'),
@@ -5203,8 +5227,8 @@ async def seed_data():
             ('cours-maths-arabes', 1, "Histoire des mathématiques arabes — Épisode 1",                              'Marouane Ben Miled'),
             ('cours-maths-arabes', 2, "Histoire des mathématiques arabes — Épisode 2",                              'Marouane Ben Miled'),
             ('cours-maths-arabes', 3, "Histoire des mathématiques arabes — Épisode 3",                              'Marouane Ben Miled'),
-            ('cours-sciences-naturelles', 1, "Introduction — Histoire des sciences naturelles",                     'Meyssa Ben Saad'),
-            ('cours-sciences-naturelles', 2, "Al-Jāḥiẓ et la classification des animaux",                           'Meyssa Ben Saad'),
+            ('cours-sciences-naturelles', 1, "Introduction — Histoire des sciences naturelles",                     'Meyssa Ben Saâd'),
+            ('cours-sciences-naturelles', 2, "Al-Jāḥiẓ et la classification des animaux",                           'Meyssa Ben Saâd'),
             ('cours-art',          1, "Introduction aux arts de l'Islam",                                           'Camille Grandpierre'),
             ('cours-art',          2, "L'architecture",                                                              'Camille Grandpierre'),
             ('cours-art',          3, "Les objets de forme",                                                         'Camille Grandpierre'),
@@ -5234,16 +5258,16 @@ async def seed_data():
             ('cours-falsafa-occident',    5, "La pensée d'Averroès — Épisode 1",                                     'Yassir Mechelloukh'),
             ('cours-falsafa-occident',    6, "La pensée d'Averroès — Épisode 2",                                     'Yassir Mechelloukh'),
             ('cours-falsafa-occident',    7, "La pensée d'Averroès — Épisode 3",                                     'Yassir Mechelloukh'),
-            ('cours-falsafa-inclassables', 1, "La pensée d'Ibn Khaldūn — Épisode 1",                                 'Cédric Molino Mochetto'),
-            ('cours-falsafa-inclassables', 2, "La pensée d'Ibn Khaldūn — Épisode 2",                                 'Cédric Molino Mochetto'),
+            ('cours-falsafa-inclassables', 1, "La pensée d'Ibn Khaldūn — Épisode 1",                                 'Cédric Molino-Machetto'),
+            ('cours-falsafa-inclassables', 2, "La pensée d'Ibn Khaldūn — Épisode 2",                                 'Cédric Molino-Machetto'),
             ('cours-falsafa-persane',     1, "La pensée de Mullā Ṣadrā — Épisode 1",                                 'Sajjad Rizvi'),
             ('cours-falsafa-persane',     2, "La pensée de Mullā Ṣadrā — Épisode 2",                                 'Sajjad Rizvi'),
             ('cours-falsafa-persane',     3, "La pensée de Mullā Ṣadrā — Épisode 3",                                 'Sajjad Rizvi'),
             # ─── F. Mystique ───
-            ('cours-soufisme',     1, "Les débuts du soufisme",                                                      'Gregory Vandamme'),
-            ('cours-soufisme',     2, "La pensée d'Ibn ʿArabī — Épisode 1",                                          'Gregory Vandamme'),
-            ('cours-soufisme',     3, "La pensée d'Ibn ʿArabī — Épisode 2",                                          'Gregory Vandamme'),
-            ('cours-soufisme',     4, "La pensée d'Ibn ʿArabī — Épisode 3",                                          'Gregory Vandamme'),
+            ('cours-soufisme',     1, "Les débuts du soufisme",                                                      'Grégory Vandamme'),
+            ('cours-soufisme',     2, "La pensée d'Ibn ʿArabī — Épisode 1",                                          'Grégory Vandamme'),
+            ('cours-soufisme',     3, "La pensée d'Ibn ʿArabī — Épisode 2",                                          'Grégory Vandamme'),
+            ('cours-soufisme',     4, "La pensée d'Ibn ʿArabī — Épisode 3",                                          'Grégory Vandamme'),
             # ─── G. Pensées non islamiques ───
             ('cours-philo-juive',  1, "Introduction à la philosophie de Maïmonide : le doute comme méthode",         'Géraldine Roux'),
             ('cours-philo-juive',  2, "Allégorie, croyance et postérité de Maïmonide",                               'Géraldine Roux'),
@@ -5413,8 +5437,8 @@ async def seed_data():
 
     # ─── Migration v15m — Seed Cursus F (Mystique islamique) courses & audios ─
     # 4 cursus rows from the user's reference spreadsheet (jul-26):
-    #   1. Les débuts du soufisme — Gregory Vandamme — 1 episode
-    #   2. La pensée d'Ibn ʿArabī — Gregory Vandamme — 3 episodes
+    #   1. Les débuts du soufisme — Grégory Vandamme — 1 episode
+    #   2. La pensée d'Ibn ʿArabī — Grégory Vandamme — 3 episodes
     #   3. An Introduction to Rumi's Masnavi — Dr. Nariman Aavani — 2 episodes
     # R2 folders (already populated with Contexte_/Biblio files):
     #   mystique-islamique/premier-tasawwuf/         → cours-soufisme
@@ -5424,7 +5448,7 @@ async def seed_data():
     # `seed_locked=True` is set so future seed waves don't overwrite manual
     # edits the admin makes via the panel.
     try:
-        # 1) Scholar Nariman Aavani (Gregory Vandamme already exists as sch-vandamme)
+        # 1) Scholar Nariman Aavani (Grégory Vandamme already exists as sch-vandamme)
         await db.scholars.update_one(
             {'id': 'sch-aavani'},
             {
@@ -5498,10 +5522,10 @@ async def seed_data():
         # 3) Audios — one doc per (course, episode_number).
         from datetime import datetime as _dt
         audio_seeds = [
-            ('cours-soufisme', 1, 'Les débuts du soufisme', 'Gregory Vandamme'),
-            ('cours-ibn-arabi', 1, "La pensée d'Ibn ʿArabī — Épisode 1", 'Gregory Vandamme'),
-            ('cours-ibn-arabi', 2, "La pensée d'Ibn ʿArabī — Épisode 2", 'Gregory Vandamme'),
-            ('cours-ibn-arabi', 3, "La pensée d'Ibn ʿArabī — Épisode 3", 'Gregory Vandamme'),
+            ('cours-soufisme', 1, 'Les débuts du soufisme', 'Grégory Vandamme'),
+            ('cours-ibn-arabi', 1, "La pensée d'Ibn ʿArabī — Épisode 1", 'Grégory Vandamme'),
+            ('cours-ibn-arabi', 2, "La pensée d'Ibn ʿArabī — Épisode 2", 'Grégory Vandamme'),
+            ('cours-ibn-arabi', 3, "La pensée d'Ibn ʿArabī — Épisode 3", 'Grégory Vandamme'),
             ('cours-rumi-masnavi', 1, "An Introduction to Rumi's Masnavi — Episode 1", 'Dr. Nariman Aavani'),
             ('cours-rumi-masnavi', 2, "An Introduction to Rumi's Masnavi — Episode 2", 'Dr. Nariman Aavani'),
         ]
@@ -5544,6 +5568,36 @@ async def seed_data():
     except Exception as e:
         logger.warning(f"Migration v15m failed: {e}", exc_info=True)
     # ─── End Migration v15m ────────────────────────────────────────────────
+
+    # ─── v15p — Normalise scholar / proper-name spellings (idempotent, every startup) ──
+    try:
+        fixes = [
+            (re.compile(r'Molino[\s-]+M[ao]chetto'), 'Molino-Machetto'),
+            (re.compile(r'\bDr\.?\s+Yannis Mahil'), 'Yannis Mahil'),
+            (re.compile(r'\bYanis Mahil'), 'Yannis Mahil'),
+            (re.compile(r'\bGregory Vandamme'), 'Grégory Vandamme'),
+            (re.compile(r'Meyssa Ben Saad\b'), 'Meyssa Ben Saâd'),
+            (re.compile(r'Khaldûn'), 'Khaldūn'),
+        ]
+        skip = ('key', 'url', 'prefix', 'photo', 'r2', 'file', 'slug', 'id')
+        v15p = 0
+        for coll in ('scholars', 'courses', 'modules', 'audios', 'cursus'):
+            async for d in db[coll].find({}):
+                upd = {}
+                for k, v in d.items():
+                    if not isinstance(v, str) or any(t in k.lower() for t in skip):
+                        continue
+                    nv = v
+                    for rx, rep in fixes:
+                        nv = rx.sub(rep, nv)
+                    if nv != v:
+                        upd[k] = nv
+                if upd:
+                    await db[coll].update_one({'_id': d['_id']}, {'$set': upd})
+                    v15p += 1
+        logger.info(f"Migration v15p: normalised name spellings on {v15p} document(s)")
+    except Exception as e:
+        logger.warning(f"Migration v15p failed: {e}")
 
     # ─── Migration v15n — Generate descriptive slugs for blog articles ─────
     #
@@ -5768,9 +5822,9 @@ async def seed_data():
                 {'$set': {
                     'title': 'Les inclassables',
                     'summary': "La pensée d'Ibn Khaldūn entre histoire, philosophie et sociologie.",
-                    'description': "Cédric Molino-Mochetto, agrégé et docteur en philosophie, spécialiste de philosophie arabe prémoderne, consacre deux épisodes à Ibn Khaldūn — figure inclassable entre histoire, philosophie et sociologie.",
-                    'scholar_id': 'sch-molino',  # Cédric Molino Mochetto (overrides legacy sch-sebti)
-                    'scholar_name': 'Cédric Molino-Mochetto',
+                    'description': "Cédric Molino-Machetto, agrégé et docteur en philosophie, spécialiste de philosophie arabe prémoderne, consacre deux épisodes à Ibn Khaldūn — figure inclassable entre histoire, philosophie et sociologie.",
+                    'scholar_id': 'sch-molino',  # Cédric Molino-Machetto (overrides legacy sch-sebti)
+                    'scholar_name': 'Cédric Molino-Machetto',
                     'co_scholar_ids': [],
                     'seed_locked': True,
                 }},
@@ -5780,7 +5834,7 @@ async def seed_data():
         # was already cleaned). The catalogue's _scholar_label reads scholar_id first.
         await db.courses.update_one(
             {'id': 'cours-falsafa-inclassables', 'scholar_id': {'$ne': 'sch-molino'}},
-            {'$set': {'scholar_id': 'sch-molino', 'scholar_name': 'Cédric Molino-Mochetto', 'co_scholar_ids': []}},
+            {'$set': {'scholar_id': 'sch-molino', 'scholar_name': 'Cédric Molino-Machetto', 'co_scholar_ids': []}},
         )
 
         # 5) Épisodes de cours-falsafa-inclassables → juillet 2026 + verrou
@@ -5792,8 +5846,8 @@ async def seed_data():
              '$or': [{'published_at': '2026-05'}, {'published_at': None}, {'published_at': {'$exists': False}}]},
             {'$set': {
                 'published_at': '2026-07',
-                'intervenant': 'Cédric Molino-Mochetto',
-                'scholar_name': 'Cédric Molino-Mochetto',
+                'intervenant': 'Cédric Molino-Machetto',
+                'scholar_name': 'Cédric Molino-Machetto',
                 'seed_locked': True,
             }},
         )
@@ -5869,7 +5923,7 @@ async def seed_data():
          "Aysu Saban est doctorante contractuelle à l'EPHE/PSL sous la direction d'Alexandre Papas (CETOBaC) et de Nicolas Michel (IREMAM). Sa thèse, intitulée provisoirement « L'ascension de la maison d'ʿOsmān de c. 1300 à 1453 », propose une étude prosopographique et cartographique de la dynastie ottomane à ses débuts. Formée en histoire byzantine et ottomane à l'Université Paris I Panthéon-Sorbonne et en paléographie ottomane à l'EPHE, elle est également chargée de l'inventorisation du fonds Beldiceanu au Centre d'études ottomanes du Collège de France."),
         ('sch-harifi', 'Ilyas Harifi', None,
          "Spécialiste de l'histoire du Kalām. Biographie complète en cours de confirmation."),
-        ('sch-mahil', 'Dr. Yannis Mahil', 'Maître de conférences en études islamiques',
+        ('sch-mahil', 'Yannis Mahil', 'Maître de conférences en études islamiques',
          "Maître de conférences en études islamiques à la GIBTU University (Faculty of Theology, Department of Islamic Legal Studies), il est spécialiste du droit islamique et de la théorie des sources (Uṣūl al-fiqh)."),
         ('sch-azaiez', 'Mehdi Azaiez', "Professeur d'islamologie",
          "Mehdi Azaiez est professeur d'islamologie à l'Université catholique de Louvain (UCLouvain), spécialiste des études coraniques et de l'histoire de l'islam ancien. Il est l'auteur de plusieurs ouvrages de référence, dont « Le contre-discours coranique » (De Gruyter, 2015) et a dirigé le projet international Qur'ān Seminar. Il est chercheur associé à l'IREMAM et membre du comité des publications de l'International Quranic Studies Association (IQSA)."),
@@ -5879,7 +5933,7 @@ async def seed_data():
          "Camille Grandpierre est doctorante à Sorbonne Université, lauréate d'un contrat doctoral de l'Institut national d'histoire de l'art (INHA) depuis 2024. Elle prépare une thèse sous la direction d'Éloïse Brac de la Perrière (Sorbonne Université) et d'Alexandre Papas (EHESS), consacrée aux Dīvāns, des anthologies poétiques produites aux XIVe et XVe siècles dans le monde turco-persan. Formée en arts de l'Islam, elle est également titulaire d'un master en langue et littérature persanes (INALCO). Après avoir enseigné à l'École du Louvre entre 2017 et 2024, elle participe actuellement à l'INHA aux programmes CallFront (calligraphies arabes aux frontières du monde islamique) et RePaZ (patrimoine matériel en zones de conflit)."),
         ('sch-benmiled', 'Marouane Ben Miled', 'Enseignant-chercheur',
          "Enseignant-chercheur à l'École Nationale d'Ingénieurs de Tunis (ENIT) — Université de Tunis El Manar, il est spécialiste de l'histoire des mathématiques arabes. Chercheur LAMSIN (Histoire des Mathématiques) et associé CGGG (CNRS)."),
-        ('sch-bensaad', 'Meyssa Ben Saad', 'Docteure en histoire des sciences',
+        ('sch-bensaad', 'Meyssa Ben Saâd', 'Docteure en histoire des sciences',
          "Meyssa Ben Saâd est docteure en histoire des sciences, spécialisée en histoire de la zoologie arabe médiévale. Chercheure associée à l'UMR SPHERE (CNRS, Université Paris Cité), elle est également membre de la Faculté de l'Institut Supérieur d'Éducation Spécialisée de l'Université de la Manouba (Tunis). Ses recherches portent sur l'histoire naturelle dans le monde islamique médiéval, en particulier l'œuvre d'Al-Jāḥiẓ."),
         ('sch-sebti', 'Meryem Sebti', 'Directrice de recherche au CNRS',
          "Meryem Sebti est directrice de recherche au CNRS, spécialiste de philosophie médiévale arabe. Ses travaux portent principalement sur la pensée d'al-Kindī, d'al-Fārābī et d'Avicenne, ainsi que sur la transmission de la philosophie grecque dans le monde islamique. Elle est co-fondatrice de Sijill Project."),
@@ -5887,9 +5941,9 @@ async def seed_data():
          "Yassir Mechelloukh est doctorant en histoire de la philosophie arabe à l'INALCO et à l'Université Paris 1 Panthéon-Sorbonne, et professeur certifié de philosophie. Ses recherches portent sur la première métaphysique d'Averroès. Il est membre du CERMOM (EA 4091), du groupe GRAMATA et de l'UMR SPHERE 7219."),
         ('sch-rizvi', 'Sajjad H. Rizvi', 'Professor of Islamic Intellectual History',
          "Sajjad H. Rizvi est professeur d'histoire intellectuelle islamique à l'Université d'Exeter, où il dirige le Global and Area Studies de l'Institute of Arab and Islamic Studies. Formé à Oxford (BA, MA, MPhil) et Cambridge (PhD), il est l'un des spécialistes mondiaux de la tradition philosophique islamique orientale et de l'œuvre de Mullā Ṣadrā. Fellow de la Royal Society of Arts (FRSA), de la Royal Historical Society (FRHistS) et de la Royal Asiatic Society (FRAS)."),
-        ('sch-molino', 'Cédric Molino Mochetto', 'Agrégé et docteur en philosophie',
+        ('sch-molino', 'Cédric Molino-Machetto', 'Agrégé et docteur en philosophie',
          "Cédric Molino-Machetto est agrégé et docteur en philosophie. Il enseigne en lycée et à l'Université Toulouse Jean-Jaurès. Spécialiste de philosophie arabe et d'histoire de la pensée politique en contexte islamique prémoderne, il a publié plusieurs articles dans ce domaine."),
-        ('sch-vandamme', 'Gregory Vandamme', 'Professeur et spécialiste du soufisme',
+        ('sch-vandamme', 'Grégory Vandamme', 'Professeur et spécialiste du soufisme',
          "Grégory Vandamme est professeur et spécialiste du soufisme et de la pensée islamique médiévale. Ses recherches portent notamment sur la mystique musulmane et les grandes figures du soufisme, en particulier Ibn ʿArabī. Il s'intéresse aux dimensions spirituelles, symboliques et philosophiques des textes islamiques, ainsi qu'à leur dialogue avec d'autres traditions religieuses."),
         ('sch-roux', 'Géraldine Roux', 'Agrégée et docteure en philosophie',
          "Agrégée et docteure en philosophie, spécialiste de philosophie juive médiévale et autrice de \"Maïmonide ou la nostalgie de la sagesse\". Professeure agrégée de philosophie et chercheure associée au CRIMEL (EA 3311, Université de Reims Champagne-Ardenne)."),
@@ -13855,7 +13909,7 @@ PUBLIC_PAGE_SEO = {
         "description": "Plateforme académique : 7 cursus en philosophie, théologie, droit, littérature et histoire de la mystique islamique. Plus de 100 épisodes audio par les meilleurs spécialistes.",
         "h1": "Comprendre, transmettre, penser la pluralité des savoirs islamiques",
         "h2s": ["Les grandes voies du savoir islamique", "Histoire du monde islamique"],
-        "narrative": "Plateforme académique. Des parcours structurés en philosophie, théologie, droit, littérature et histoire de la mystique islamique. Plus de 100 épisodes audio par les meilleurs spécialistes. 7 cursus, 24 cours, plus de 100 épisodes, plus de 50 heures. « L'histoire consiste à méditer, à rechercher la vérité, à expliquer les causes et les origines des événements. Elle prend ainsi racine dans la philosophie, dont elle doit être comptée comme une branche. » — Ibn Khaldûn (al-Muqaddima). 7 cursus disponibles : choisissez votre parcours d'étude.",
+        "narrative": "Plateforme académique. Des parcours structurés en philosophie, théologie, droit, littérature et histoire de la mystique islamique. Plus de 100 épisodes audio par les meilleurs spécialistes. 7 cursus, {n_courses} cours, plus de 100 épisodes, plus de 50 heures. « L'histoire consiste à méditer, à rechercher la vérité, à expliquer les causes et les origines des événements. Elle prend ainsi racine dans la philosophie, dont elle doit être comptée comme une branche. » — Ibn Khaldūn (al-Muqaddima). 7 cursus disponibles : choisissez votre parcours d'étude.",
         "links": [("Explorer les cursus", "/cursus"), ("Catalogue de lancement", "/catalogue"), ("Nos intervenants", "/intervenants"), ("Sijill Times", "/blog"), ("Tarification", "/tarification"), ("À propos", "/a-propos")],
     },
     "cursus": {
@@ -13879,7 +13933,7 @@ PUBLIC_PAGE_SEO = {
         "description": "Catalogue de lancement Sijill Project : les cours de la première vague, couvrant les 7 cursus. Audio, bibliographies académiques et scripts.",
         "h1": "Catalogue de lancement",
         "h2s": [],
-        "narrative": "Première vague — Mai 2026. Sijill Project se construit par vagues successives. Chaque cursus s'enrichit au fil des mois, au rythme des contributions de nos intervenants académiques. Ce que vous découvrez ici est la première vague — d'autres suivront. Les cours sélectionnés pour le lancement couvrent les sept cursus. Le catalogue complet, en cours de production, est consultable depuis la page Cursus.",
+        "narrative": "Lancement — 14 décembre 2026. Sijill Project se construit par vagues successives. Chaque cursus s'enrichit au fil des mois, au rythme des contributions de nos intervenants académiques. Ce que vous découvrez ici est la première vague — d'autres suivront. Les cours sélectionnés pour le lancement couvrent les sept cursus. Le catalogue complet, en cours de production, est consultable depuis la page Cursus.",
         "links": [("Cursus", "/cursus"), ("Nos intervenants", "/intervenants"), ("Tarification", "/tarification")],
     },
     "intervenants": {
@@ -14305,6 +14359,9 @@ async def serve_website_spa(full_path: str):
                     for i, (label, href) in enumerate(meta.get('links') or [])
                 ],
             }]
+        if norm in ("", "catalogue"):
+            n_courses = await db.courses.count_documents({'is_launch_catalog': True, 'is_active': {'$ne': False}})
+            meta['narrative'] = meta['narrative'].replace('{n_courses}', str(n_courses))
         if norm == "blog":
             arts = await db.blog_articles.find(
                 {"is_active": True}, {"_id": 0, "id": 1, "slug": 1, "title": 1, "number": 1}

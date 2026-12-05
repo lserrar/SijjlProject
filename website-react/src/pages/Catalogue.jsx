@@ -23,7 +23,7 @@ export default function Catalogue() {
   return (
     <section className="section" style={{ paddingTop: 140 }} data-testid="catalogue-page">
       <div style={{ marginBottom: 64 }}>
-        <div className="section-eyebrow">Première vague — Mai 2026</div>
+        <div className="section-eyebrow">Lancement — 14 décembre 2026</div>
         <h1 className="section-title" style={{ fontSize: 'clamp(32px, 4vw, 52px)' }}>
           Catalogue de lancement
         </h1>
@@ -50,7 +50,7 @@ export default function Catalogue() {
         }}>
           <span data-testid="catalogue-totals">
             <span style={{ color: 'var(--accent, #C9A84C)' }}>●</span>
-            &nbsp;&nbsp;{items.filter(it => !it.recruiting).length} entrées · 22 cours au lancement Mai 2026
+            &nbsp;&nbsp;{new Set(items.filter(it => !it.recruiting).map(it => it.course_id)).size} cours au lancement · 14 décembre 2026
           </span>
         </div>
       </div>
