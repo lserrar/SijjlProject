@@ -371,10 +371,11 @@ async def _on_subscription_upserted(db, sub: dict):
         if plan_row:
             plan_id = plan_row['plan_id']
 
-    cps = sub.get('current_period_start')
-    cpe = sub.get('current_period_end')
+    # Since API 2025-03-31 the period lives on the subscription items.
+    cps = sub.get('current_period_start') or (items[0].get('current_period_start') if items else None)
+    cpe = sub.get('current_period_end') or (items[0].get('current_period_end') if items else None)
     started_at = datetime.fromtimestamp(cps, tz=timezone.utc) if cps else datetime.now(timezone.utc)
-    period_end = datetime.fromtimestamp(cpe, tz=timezone.utc) if cpe else (started_at + timedelta(days=30))
+    period_end = datetime.fromtimestamp(cpe, tz=timezone.utc) if cpe else (started_at + timedelta(days=365 if interval == 'year' else 30))
 
     # 12-month commitment minimum end date
     commitment_min_end = started_at + timedelta(days=commitment_months * 30)
@@ -451,12 +452,23 @@ async def _on_subscription_deleted(db, sub: dict):
         )
 
 
+def _invoice_sub_id(invoice) -> Optional[str]:
+    """Subscription id on an invoice (top-level on old API versions, under parent since 2025-03-31)."""
+    sid = invoice.get('subscription')
+    if sid:
+        return sid if isinstance(sid, str) else sid.get('id')
+    parent = invoice.get('parent') or {}
+    return (parent.get('subscription_details') or {}).get('subscription')
+
+
 async def _on_invoice_paid(db, invoice: dict):
     """Increment paid_invoices_count and extend access window."""
-    sub_id = invoice.get('subscription')
+    sub_id = _invoice_sub_id(invoice)
     if not sub_id:
         return
-    period_end_ts = invoice.get('period_end') or invoice.get('lines', {}).get('data', [{}])[0].get('period', {}).get('end')
+    # Line period = the service period just paid; invoice.period_end is the PREVIOUS period.
+    lines = (invoice.get('lines') or {}).get('data') or []
+    period_end_ts = max((ln.get('period') or {}).get('end') or 0 for ln in lines) if lines else None
     period_end = datetime.fromtimestamp(period_end_ts, tz=timezone.utc) if period_end_ts else None
 
     update_set = {'updated_at': datetime.now(timezone.utc), 'last_paid_invoice_id': invoice.get('id')}
@@ -483,7 +495,7 @@ async def _on_invoice_paid(db, invoice: dict):
 
 
 async def _on_invoice_failed(db, invoice: dict):
-    sub_id = invoice.get('subscription')
+    sub_id = _invoice_sub_id(invoice)
     if not sub_id:
         return
     await db.subscriptions.update_one(
@@ -502,7 +514,7 @@ async def _on_invoice_upcoming(db, invoice: dict):
     On stocke la date prévue pour permettre à l'admin / front-end d'afficher
     « Prochain prélèvement le ... ». Pas de side-effect financier.
     """
-    sub_id = invoice.get('subscription')
+    sub_id = _invoice_sub_id(invoice)
     next_attempt_ts = invoice.get('next_payment_attempt') or invoice.get('period_end')
     if not sub_id or not next_attempt_ts:
         return

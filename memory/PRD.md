@@ -2,6 +2,12 @@
 
 > Dernière mise à jour : **décembre 2026** — SEO Vague 2 + correctifs prod : og-default.png (PNG 1200×630), /cursus = 7 cursus, bloc #sijill-seo aligné sur les H1/H2 visibles React, slugs blog recoupés au mot entier (v15o, anciens slugs conservés dans `legacy_slugs` → 301), toutes les /blog/mondeen-N en 301 (GET+HEAD), API /api/blog/{id|slug|legacy}, balises SSR `data-seo-ssr` retirées par React au montage (pas de doublons), #sijill-seo retiré après hydratation. Tests : iteration_38.json 104/104.
 
+## Paiement & emails (déc. 2026)
+- SMTP SendPulse : login 535 « Authentication failed » → emails (reset mot de passe, bienvenue…) non envoyés. En attente du nouveau mot de passe SMTP (carte secrets + .env du VPS). L'échec est maintenant loggé en ERROR.
+- Stripe : pages /payment/success (vérifie via GET /api/subscription/confirm, synchro directe Stripe sans attendre le webhook) et /payment/cancel ; origin_url = SITE_ORIGIN (prod "/" vs preview "/api/site") pour abonnements et cartes cadeaux ; Login respecte ?next=.
+- Compatibilité API Stripe 2025-03-31+ : période lue sur items.data[0], id d'abonnement de facture via parent.subscription_details, fin de période = ligne de facture (pas invoice.period_end). Tests iteration_39.
+- Attention : le preview utilise la clé Stripe LIVE (vrais paiements).
+
 ## Problème original
 Plateforme e-learning d'études islamiques "Sijill Project" avec :
 - **Site principal** : `sijillproject.com` (React/Vite)

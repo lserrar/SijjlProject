@@ -12885,6 +12885,9 @@ async def subscription_confirm(session_id: str, request: Request):
         raise HTTPException(403, "Session de paiement invalide")
     except stripe_sdk.error.InvalidRequestError:
         raise HTTPException(404, "Session de paiement introuvable")
+    except stripe_sdk.error.StripeError as e:
+        logger.error(f"subscription_confirm Stripe error: {e}")
+        raise HTTPException(502, "Stripe indisponible, réessayez dans un instant")
 
 
 @api_router.post("/stripe/webhook")

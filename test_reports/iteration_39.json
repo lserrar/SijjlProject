@@ -1,0 +1,40 @@
+{
+  "summary": "Tested the Stripe subscription return flow (backend + React site at localhost:8001/api/site). Backend: 13/13 new tests pass. They cover checkout for founder_monthly and founder_yearly (url + cs_ session_id), confirm returning 401, 404, 422, 200 open/active=false/plan_id and 403 for another user, success_url/cancel_url on the Stripe session, the /payment/* SPA routes (200, no #sijill-seo) and robots.txt Disallow /payment/. SEO regression test_seo_ssr_wave1 + test_seo_wave2_og_slugs pass (117 total). Frontend: /payment/cancel shows the card, and 'Revoir les formules' goes to /tarification. /payment/success with no session id shows the pending state ('Session de paiement manquante'). With a fake session id it shows the pending state for both a logged-out user (reconnect message) and a logged-in user (generic message), with no JS errors. Tarification logged-out -> /connexion?next=/tarification -> login -> back on /tarification. Logged in, the founder CTA with the monthly toggle (7 EUR) and the yearly toggle (84 EUR) sends origin_url=http://localhost:8001/api/site and redirects to checkout.stripe.com. The Stripe page was stubbed and nothing was paid. Important finding: preview is NOT using a test proxy. The backend runs on the sk_live key from backend/.env against api.stripe.com, so the sessions are real live-mode sessions.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "utils/stripe_subscriptions._on_subscription_upserted (webhook + /api/subscription/confirm)", "issue": "stripe-python 14.3.0 pins API version 2026-01-28.clover. Since API version 2025-03-31 (basil), Subscription objects no longer have top-level current_period_start/current_period_end; they are on items.data[i]. Code reads sub.get('current_period_end'), which will be None, so it falls back to started_at+30 days. Yearly subscribers would get expires_at/subscription_end_date = +30 days and could lose access after 1 month, and the success page would show the wrong 'Prochaine échéance'. Same risk for invoice.get('subscription') in _on_invoice_paid/_failed/_upcoming, which moved to invoice.parent.subscription_details.subscription when the webhook endpoint uses basil+ payloads. Not reproducible without a real payment; this comes from code review. Fix: read items.data[0].current_period_start/end with a fallback to the top-level fields, and read the invoice subscription id from parent.subscription_details too.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "/api/subscription/confirm", "issue": "Only InvalidRequestError and PermissionError are mapped. Any other Stripe error (auth, rate limit, network) bubbles up as an unhandled 500. The sync stripe SDK calls also block the event loop inside an async handler."},
+      {"endpoint": "preview environment config", "issue": "STRIPE_API_KEY in backend/.env is sk_live_ and the backend process does not get the sk_test_emergent key from its env, so preview creates real live-mode Customers/Checkout Sessions in the production Stripe account (TEST_ users show up in the live dashboard). The agent_to_agent note saying it is a test proxy is wrong. A card entered in preview would be really charged."},
+      {"endpoint": "/api/auth/login logging", "issue": "Logs stored_hash/computed_hash prefixes for every login attempt. That is sensitive and should be removed."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Website header (logged out)", "issues": ["Top-right green 'Connexion' button text is almost invisible (dark/green text on green background). Low contrast."]},
+      {"screen": "PaymentSuccess", "issues": ["For an open/unpaid session (user opens the success URL without paying) the page shows 'Un instant…' for ~30s (15 polls x 2s) before the pending message. Could stop early when session_status is 'open' or 'expired'."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter39_payment_return.py", "/app/test_reports/pytest/iter39.xml"],
+  "action_items": [
+    "Fix _on_subscription_upserted to read current_period_start/end from sub['items']['data'][0] (clover/basil API), with a fallback to the top-level fields. Otherwise yearly founders get 30-day access.",
+    "Make the invoice handlers read the subscription id from invoice.parent.subscription_details.subscription as a fallback.",
+    "Catch generic stripe.error.StripeError in /api/subscription/confirm and return 502 with a message.",
+    "Be aware that preview uses the LIVE Stripe key (sk_live in backend/.env). Never pay in preview; consider a test key for preview.",
+    "Remove password-hash logging from login."
+  ],
+  "critical_code_review_comments": [
+    "Stripe API version mismatch (clover) vs. the fields read in the subscription/invoice handlers. See critical issue.",
+    "server.py is 14k+ lines and should be split into routers (payments, seo, auth).",
+    "PaymentSuccess detects 401 by matching the 'API error 401' string. This works but is fragile."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter39_payment_return.py"],
+  "success_rate": {"backend": "100% (13/13 new + 104 SEO regression)", "frontend": "100% of requested flows"},
+  "seed_data_creation": "Created 5 TEST_pay_* / TEST_payui_iter39 users and 6 payment_transactions rows (open checkout sessions, never paid). All were deleted by user_id. The test file now has an autouse cleanup fixture. The open Stripe sessions and customers remain in the live Stripe account; the sessions expire automatically after 24h.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "React site is only at http://localhost:8001/api/site/*. The backend uses sk_live from backend/.env (process env has no STRIPE_API_KEY, while the shell env has sk_test_emergent, so load .env with dotenv_values in tests). Stub checkout.stripe.com in Playwright and never pay. Forgot-password SMTP 535 is known and expected. Test users come from POST /api/auth/register; the response includes token and user.user_id."
+}

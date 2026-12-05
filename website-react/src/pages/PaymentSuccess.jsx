@@ -23,6 +23,7 @@ export default function PaymentSuccess() {
         const res = await confirmSubscription(sessionId)
         if (!mounted) return
         if (res?.active) setState({ status: 'active', data: res })
+        else if (res?.session_status === 'open' || res?.session_status === 'expired') setState({ status: 'error', error: "Ce paiement n'a pas été finalisé. Aucun montant n'a été prélevé." })
         else if (attempts++ < 15) setTimeout(poll, 2000)
         else setState({ status: 'error', error: "Le paiement est en cours de validation par Stripe. Patientez quelques minutes puis rechargez la page." })
       } catch (e) {
