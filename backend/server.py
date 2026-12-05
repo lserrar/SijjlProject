@@ -665,16 +665,12 @@ async def require_subscriber(request: Request) -> dict:
     now = datetime.now(timezone.utc)
     trial = user.get('trial')
     if trial and trial.get('expires_at'):
-        exp = trial['expires_at']
-        if isinstance(exp, str):
-            exp = datetime.fromisoformat(exp.replace('Z', '+00:00'))
+        exp = as_aware_dt(trial['expires_at'])
         if exp > now:
             return user
     sub = user.get('subscription')
     if sub and sub.get('expires_at'):
-        exp = sub['expires_at']
-        if isinstance(exp, str):
-            exp = datetime.fromisoformat(exp.replace('Z', '+00:00'))
+        exp = as_aware_dt(sub['expires_at'])
         if exp > now:
             return user
     raise HTTPException(403, {"error": "subscription_required", "reason": "no_access"})
@@ -2252,9 +2248,7 @@ async def get_audio_transcript(audio_id: str, request: Request):
             for fld in ('trial', 'subscription'):
                 v = user.get(fld)
                 if v and v.get('expires_at'):
-                    exp = v['expires_at']
-                    if isinstance(exp, str):
-                        exp = datetime.fromisoformat(exp.replace('Z', '+00:00'))
+                    exp = as_aware_dt(v['expires_at'])
                     if exp > now:
                         is_subscriber = True
                         break
@@ -5569,37 +5563,41 @@ async def seed_data():
         logger.warning(f"Migration v15m failed: {e}", exc_info=True)
     # ─── End Migration v15m ────────────────────────────────────────────────
 
-    # ─── v15p — Normalise scholar / proper-name spellings (idempotent, every startup) ──
+    # ─── v15p — Normalise scholar / proper-name spellings — ONE-SHOT (runtime flag) ──
+    # Fixes the data once so the admin panel shows the right names; afterwards the
+    # admin panel is the only source of truth (no override at each startup).
     try:
-        fixes = [
-            (re.compile(r'Molino[\s-]+M[ao]chetto'), 'Molino-Machetto'),
-            (re.compile(r'\bDr\.?\s+Yannis Mahil'), 'Yannis Mahil'),
-            (re.compile(r'\bYanis Mahil'), 'Yannis Mahil'),
-            (re.compile(r'\bGregory Vandamme'), 'Grégory Vandamme'),
-            (re.compile(r'Meyssa Ben Saad\b'), 'Meyssa Ben Saâd'),
-            (re.compile(r'Khaldûn'), 'Khaldūn'),
-        ]
-        skip = ('key', 'url', 'prefix', 'photo', 'r2', 'file', 'slug', 'id')
-        # Planned-month mentions like " (juillet 2026)" in editorial text — removed once the month is over.
-        month_paren = re.compile(r'\s*\(((?:janv|févr|fevr|mars|avr|mai|juin|juil|août|aout|sept|oct|nov|déc|dec)[a-zéû]*\.?\s+\d{4})\)', re.I)
-        v15p = 0
-        for coll in ('scholars', 'courses', 'modules', 'audios', 'cursus'):
-            async for d in db[coll].find({}):
-                upd = {}
-                for k, v in d.items():
-                    if not isinstance(v, str) or any(t in k.lower() for t in skip):
-                        continue
-                    nv = v
-                    for rx, rep in fixes:
-                        nv = rx.sub(rep, nv)
-                    if k in ('description', 'summary'):
-                        nv = month_paren.sub(lambda mm: '' if drop_past_date_label(mm.group(1)) is None else mm.group(0), nv)
-                    if nv != v:
-                        upd[k] = nv
-                if upd:
-                    await db[coll].update_one({'_id': d['_id']}, {'$set': upd})
-                    v15p += 1
-        logger.info(f"Migration v15p: normalised name spellings on {v15p} document(s)")
+        if not await db.runtime_flags.find_one({'_id': 'migration_v15p_applied'}):
+            fixes = [
+                (re.compile(r'Molino[\s-]+M[ao]chetto'), 'Molino-Machetto'),
+                (re.compile(r'\bDr\.?\s+Yannis Mahil'), 'Yannis Mahil'),
+                (re.compile(r'\bYanis Mahil'), 'Yannis Mahil'),
+                (re.compile(r'\bGregory Vandamme'), 'Grégory Vandamme'),
+                (re.compile(r'Meyssa Ben Saad\b'), 'Meyssa Ben Saâd'),
+                (re.compile(r'Khaldûn'), 'Khaldūn'),
+            ]
+            skip = ('key', 'url', 'prefix', 'photo', 'r2', 'file', 'slug', 'id')
+            # Planned-month mentions like " (juillet 2026)" in editorial text — removed once the month is over.
+            month_paren = re.compile(r'\s*\(((?:janv|févr|fevr|mars|avr|mai|juin|juil|août|aout|sept|oct|nov|déc|dec)[a-zéû]*\.?\s+\d{4})\)', re.I)
+            v15p = 0
+            for coll in ('scholars', 'courses', 'modules', 'audios', 'cursus'):
+                async for d in db[coll].find({}):
+                    upd = {}
+                    for k, v in d.items():
+                        if not isinstance(v, str) or any(t in k.lower() for t in skip):
+                            continue
+                        nv = v
+                        for rx, rep in fixes:
+                            nv = rx.sub(rep, nv)
+                        if k in ('description', 'summary'):
+                            nv = month_paren.sub(lambda mm: '' if drop_past_date_label(mm.group(1)) is None else mm.group(0), nv)
+                        if nv != v:
+                            upd[k] = nv
+                    if upd:
+                        await db[coll].update_one({'_id': d['_id']}, {'$set': upd})
+                        v15p += 1
+            await db.runtime_flags.insert_one({'_id': 'migration_v15p_applied', 'at': datetime.now(timezone.utc)})
+            logger.info(f"Migration v15p: normalised name spellings on {v15p} document(s)")
     except Exception as e:
         logger.warning(f"Migration v15p failed: {e}")
 
@@ -7746,9 +7744,7 @@ async def list_audio_resources(request: Request):
                 for fld in ('trial', 'subscription'):
                     v = user.get(fld)
                     if v and v.get('expires_at'):
-                        exp = v['expires_at']
-                        if isinstance(exp, str):
-                            exp = datetime.fromisoformat(exp.replace('Z', '+00:00'))
+                        exp = as_aware_dt(v['expires_at'])
                         if exp > now:
                             is_subscriber = True
                             break
@@ -9924,9 +9920,7 @@ async def list_bibliographies(request: Request, cursus_id: str = None, course_id
             for fld in ('trial', 'subscription'):
                 v = user.get(fld)
                 if v and v.get('expires_at'):
-                    exp = v['expires_at']
-                    if isinstance(exp, str):
-                        exp = datetime.fromisoformat(exp.replace('Z', '+00:00'))
+                    exp = as_aware_dt(v['expires_at'])
                     if exp > now:
                         is_subscriber = True
                         break
@@ -12318,6 +12312,15 @@ async def admin_panel_legal():
 
 # ─── Payment & Subscription Routes ─────────────────────────────────────────────
 
+def as_aware_dt(value):
+    """Mongo returns naive UTC datetimes; ISO strings may or may not carry an offset."""
+    if isinstance(value, str):
+        value = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    if isinstance(value, datetime) and value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value
+
+
 async def check_user_access(user_id: str, content_type: str = None, content_id: str = None) -> dict:
     """Check if user has access to content (subscription, purchase, or trial)."""
     user = await db.users.find_one({'user_id': user_id}, {'_id': 0})
@@ -12333,18 +12336,14 @@ async def check_user_access(user_id: str, content_type: str = None, content_id: 
     # Check active free trial
     trial = user.get('trial')
     if trial and trial.get('expires_at'):
-        expires_at = trial['expires_at']
-        if isinstance(expires_at, str):
-            expires_at = datetime.fromisoformat(expires_at.replace('Z', '+00:00'))
+        expires_at = as_aware_dt(trial['expires_at'])
         if expires_at > now:
             return {'has_access': True, 'reason': 'free_trial', 'expires_at': expires_at.isoformat()}
     
     # Check active subscription
     subscription = user.get('subscription')
     if subscription and subscription.get('expires_at'):
-        expires_at = subscription['expires_at']
-        if isinstance(expires_at, str):
-            expires_at = datetime.fromisoformat(expires_at.replace('Z', '+00:00'))
+        expires_at = as_aware_dt(subscription['expires_at'])
         if expires_at > now:
             return {'has_access': True, 'reason': 'active_subscription', 'expires_at': expires_at.isoformat()}
     
@@ -12353,9 +12352,7 @@ async def check_user_access(user_id: str, content_type: str = None, content_id: 
         purchases = user.get('purchases', [])
         for purchase in purchases:
             if purchase.get('content_type') == content_type and purchase.get('content_id') == content_id:
-                expires_at = purchase.get('expires_at')
-                if isinstance(expires_at, str):
-                    expires_at = datetime.fromisoformat(expires_at.replace('Z', '+00:00'))
+                expires_at = as_aware_dt(purchase.get('expires_at'))
                 if expires_at and expires_at > now:
                     return {'has_access': True, 'reason': 'content_purchase', 'expires_at': expires_at.isoformat()}
         
@@ -12365,9 +12362,7 @@ async def check_user_access(user_id: str, content_type: str = None, content_id: 
             if course and course.get('thematique_id'):
                 for purchase in purchases:
                     if purchase.get('content_type') == 'cursus' and purchase.get('content_id') == course['thematique_id']:
-                        expires_at = purchase.get('expires_at')
-                        if isinstance(expires_at, str):
-                            expires_at = datetime.fromisoformat(expires_at.replace('Z', '+00:00'))
+                        expires_at = as_aware_dt(purchase.get('expires_at'))
                         if expires_at and expires_at > now:
                             return {'has_access': True, 'reason': 'cursus_purchase', 'expires_at': expires_at.isoformat()}
     
@@ -12500,9 +12495,7 @@ async def create_checkout_session(body: CheckoutRequest, request: Request):
             # Validate promo code
             valid = True
             if promo.get('expires_at'):
-                expires = promo['expires_at']
-                if isinstance(expires, str):
-                    expires = datetime.fromisoformat(expires.replace('Z', '+00:00'))
+                expires = as_aware_dt(promo['expires_at'])
                 if expires < datetime.now(timezone.utc):
                     valid = False
             if promo.get('max_uses') and promo.get('uses_count', 0) >= promo['max_uses']:
@@ -12762,7 +12755,7 @@ async def gift_card_lookup(code: str):
         raise HTTPException(410, "Ce code a déjà été utilisé")
     if g['status'] != 'paid':
         raise HTTPException(409, "Ce code n'est pas encore actif")
-    exp = g.get('expires_at')
+    exp = as_aware_dt(g.get('expires_at'))
     if exp and exp < datetime.now(timezone.utc):
         raise HTTPException(410, "Ce code a expiré")
     return {
@@ -12785,7 +12778,7 @@ async def gift_card_redeem(body: GiftCardRedeemRequest, request: Request):
         raise HTTPException(410, "Ce code a déjà été utilisé")
     if g['status'] != 'paid':
         raise HTTPException(409, "Ce code n'est pas encore activé (paiement non confirmé)")
-    exp = g.get('expires_at')
+    exp = as_aware_dt(g.get('expires_at'))
     if exp and exp < datetime.now(timezone.utc):
         raise HTTPException(410, "Ce code a expiré")
     # Extend subscription
