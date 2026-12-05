@@ -34,6 +34,8 @@ from utils.email_service import (
     send_trial_expiration_email
 )
 
+from utils import notifications
+
 # Transcript service for Word document conversion
 from utils.transcript_service import (
     convert_docx_to_markdown,
@@ -884,6 +886,13 @@ class CourseUpdate(BaseModel):
     summary: Optional[str] = None
     r2_prefix: Optional[str] = None
     co_scholar_ids: Optional[List[str]] = None  # co-intervenants — IDs of additional scholars displayed after the primary on catalogue cards
+    status: Optional[str] = None  # 'draft' | 'preparing' | 'final' (admin editorial status)
+
+COURSE_STATUS_FIELDS = {
+    'draft': {'is_active': False, 'coming_soon': True},
+    'preparing': {'is_active': True, 'coming_soon': True},
+    'final': {'is_active': True, 'coming_soon': False},
+}
 
 # ─── Conference Models ─────────────────────────────────────────────────────────
 
@@ -2806,6 +2815,47 @@ async def get_user_progress(request: Request):
         raise HTTPException(401, "Authentification requise")
     items = await db.user_progress.find({'user_id': user['user_id']}, {'_id': 0}).to_list(500)
     return items
+
+@api_router.get("/user/progress/summary")
+async def get_user_progress_summary(request: Request):
+    """Courses in progress + recently listened episodes for the account page."""
+    user = await get_current_user(request)
+    if not user:
+        raise HTTPException(401, "Authentification requise")
+    items = await db.user_progress.find(
+        {'user_id': user['user_id'], 'content_type': 'audio', 'progress': {'$gt': 0.01}}, {'_id': 0}
+    ).sort('updated_at', -1).to_list(500)
+    if not items:
+        return {'courses': [], 'recent': []}
+    audios = await db.audios.find({'id': {'$in': [p['content_id'] for p in items]}},
+                                  {'_id': 0, 'id': 1, 'title': 1, 'course_id': 1, 'episode_number': 1}).to_list(500)
+    audio_map = {a['id']: a for a in audios}
+    course_ids = list({a['course_id'] for a in audios if a.get('course_id')})
+    courses = await db.courses.find({'id': {'$in': course_ids}}, {'_id': 0, 'id': 1, 'title': 1, 'scholar_name': 1}).to_list(200)
+    course_map = {c['id']: c for c in courses}
+    totals = {r['_id']: r['n'] async for r in db.audios.aggregate([
+        {'$match': {'course_id': {'$in': course_ids}, 'is_active': {'$ne': False}}},
+        {'$group': {'_id': '$course_id', 'n': {'$sum': 1}}}])}
+    by_course, recent = {}, []
+    for p in items:
+        a = audio_map.get(p['content_id'])
+        c = course_map.get((a or {}).get('course_id'))
+        if not a or not c:
+            continue
+        upd = p.get('updated_at')
+        upd = upd.isoformat() if hasattr(upd, 'isoformat') else upd
+        if len(recent) < 5:
+            recent.append({'audio_id': a['id'], 'title': a.get('title'), 'episode_number': a.get('episode_number'),
+                           'course_id': c['id'], 'course_title': c.get('title'), 'progress': p.get('progress', 0),
+                           'completed': bool(p.get('completed')), 'updated_at': upd})
+        e = by_course.setdefault(c['id'], {'course_id': c['id'], 'title': c.get('title'), 'scholar_name': c.get('scholar_name'),
+                                           'completed': 0, 'started': 0, 'total': totals.get(c['id'], 0), 'last_activity': upd,
+                                           'last_episode_title': a.get('title')})
+        e['started'] += 1
+        e['completed'] += 1 if p.get('completed') else 0
+    courses_out = [c for c in by_course.values() if c['total'] == 0 or c['completed'] < c['total']]
+    return {'courses': courses_out[:6], 'recent': recent}
+
 
 @api_router.post("/user/progress")
 async def update_progress(body: ProgressRequest, request: Request):
@@ -4973,10 +5023,12 @@ async def seed_data():
                 'available_date': avail_date,
                 'recruiting': recruiting,
             }
-            existing = await db.courses.find_one({'id': cid}, {'_id': 0, 'id': 1})
+            existing = await db.courses.find_one({'id': cid}, {'_id': 0, 'id': 1, 'status_locked': 1})
             if existing:
                 # Update ONLY structural status. Never touch admin-owned content
-                # (title / summary / description / scholar_name).
+                # (title / summary / description / scholar_name). Admin-set status wins.
+                if existing.get('status_locked'):
+                    structural = {k: v for k, v in structural.items() if k not in ('is_active', 'coming_soon')}
                 await db.courses.update_one({'id': cid}, {'$set': structural})
                 applied_v15e += 1
             else:
@@ -6617,6 +6669,16 @@ async def admin_create_course(body: CourseCreate, request: Request):
 async def admin_update_course(course_id: str, body: CourseUpdate, request: Request):
     await require_admin(request)
     update = {k: v for k, v in body.model_dump().items() if v is not None}
+    status = update.pop('status', None)
+    if status:
+        if status not in COURSE_STATUS_FIELDS:
+            raise HTTPException(400, "Statut invalide")
+        update.update(COURSE_STATUS_FIELDS[status])
+        update['status_locked'] = True
+        if status == 'final':
+            prev = await db.courses.find_one({'id': course_id}, {'_id': 0, 'finalized_at': 1})
+            if prev is not None and not prev.get('finalized_at'):
+                update['finalized_at'] = datetime.now(timezone.utc).isoformat()
     if not update:
         raise HTTPException(400, "Aucune mise à jour fournie")
     # Lock against on-startup seed overwrites (description / summary / scholar_name etc).
@@ -6626,6 +6688,68 @@ async def admin_update_course(course_id: str, body: CourseUpdate, request: Reque
         raise HTTPException(404, "Cours non trouvé")
     doc = await db.courses.find_one({'id': course_id}, {'_id': 0})
     return doc
+
+class AnnounceRequest(BaseModel):
+    type: str  # 'new_course' | 'new_episodes'
+    force: bool = False
+
+
+@api_router.post("/admin/courses/{course_id}/announce")
+async def admin_announce_course(course_id: str, body: AnnounceRequest, request: Request):
+    admin = await require_admin(request)
+    if body.type not in ('new_course', 'new_episodes'):
+        raise HTTPException(400, "Type d'annonce invalide")
+    course = await db.courses.find_one({'id': course_id}, {'_id': 0})
+    if not course:
+        raise HTTPException(404, "Cours non trouvé")
+    if course.get('is_active') is False or course.get('coming_soon'):
+        raise HTTPException(400, "Seul un cours finalisé peut être annoncé")
+    if body.type == 'new_course' and not body.force:
+        prev = await db.email_campaigns.find_one({'kind': 'new_course', 'course_id': course_id}, {'_id': 0, 'created_at': 1})
+        if prev:
+            raise HTTPException(409, f"Ce cours a déjà été annoncé le {prev['created_at'][:10]}")
+    subject, html_body = notifications.course_email(course, body.type)
+    pref_key = 'new_courses' if body.type == 'new_course' else 'new_episodes'
+    return await notifications.start_campaign(
+        db, kind=body.type, pref_key=pref_key, subject=subject, html_body=html_body,
+        meta={'course_id': course_id, 'course_title': course.get('title')}, created_by=admin['email'])
+
+
+class CampaignRequest(BaseModel):
+    subject: str
+    title: str
+    message: str
+    cta_label: str = ''
+    cta_url: str = ''
+    test: bool = False
+
+
+@api_router.post("/admin/emails/campaign")
+async def admin_send_campaign(body: CampaignRequest, request: Request):
+    admin = await require_admin(request)
+    if not body.subject.strip() or not body.message.strip():
+        raise HTTPException(400, "Objet et message requis")
+    html_body = notifications.render_email(body.title or body.subject, notifications.text_to_html(body.message), body.cta_label, body.cta_url)
+    if body.test:
+        res = await asyncio.to_thread(smtp_send_email, admin['email'], admin.get('name') or '', f"[TEST] {body.subject}", html_body)
+        if not res.get('success'):
+            raise HTTPException(502, f"Échec de l'envoi : {res.get('error')}")
+        return {'test': True, 'sent_to': admin['email']}
+    return await notifications.start_campaign(
+        db, kind='promotion', pref_key='promotions', subject=body.subject, html_body=html_body, meta={}, created_by=admin['email'])
+
+
+@api_router.get("/admin/emails/campaigns")
+async def admin_list_campaigns(request: Request):
+    await require_admin(request)
+    return await db.email_campaigns.find({}, {'_id': 0}).sort('created_at', -1).to_list(50)
+
+
+@api_router.get("/admin/emails/audience")
+async def admin_email_audience(request: Request):
+    await require_admin(request)
+    return {k: len(await notifications.recipients(db, k)) for k in notifications.PREF_DEFAULTS}
+
 
 @api_router.delete("/admin/courses/featured")
 async def admin_remove_featured_course_early(request: Request):
@@ -13129,6 +13253,11 @@ async def admin_panel_pricing(request: Request):
         "pricing_new.html",
         {"request": request, "active_page": "pricing"}
     )
+
+@api_router.get("/admin-panel/emails", response_class=HTMLResponse)
+async def admin_panel_emails(request: Request):
+    """Emails: offers & news campaigns, test send, history."""
+    return templates.TemplateResponse("emails.html", {"request": request, "active_page": "emails"})
 
 @api_router.get("/admin-panel/commercial", response_class=HTMLResponse)
 async def admin_panel_commercial(request: Request):

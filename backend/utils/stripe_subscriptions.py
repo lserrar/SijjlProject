@@ -14,6 +14,8 @@ import os
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 
+from utils import notifications
+
 import stripe
 
 logger = logging.getLogger(__name__)
@@ -498,6 +500,9 @@ async def _on_invoice_failed(db, invoice: dict):
     sub_id = _invoice_sub_id(invoice)
     if not sub_id:
         return
+    existing = await db.subscriptions.find_one({'stripe_subscription_id': sub_id}, {'_id': 0})
+    if existing and existing.get('last_payment_failed_invoice_id') != invoice.get('id'):
+        await notifications.send_payment_failed(db, existing)
     await db.subscriptions.update_one(
         {'stripe_subscription_id': sub_id},
         {'$set': {
@@ -519,6 +524,11 @@ async def _on_invoice_upcoming(db, invoice: dict):
     if not sub_id or not next_attempt_ts:
         return
     next_attempt = datetime.fromtimestamp(next_attempt_ts, tz=timezone.utc)
+    existing = await db.subscriptions.find_one({'stripe_subscription_id': sub_id}, {'_id': 0})
+    reminder_key = next_attempt.date().isoformat()
+    if existing and existing.get('interval') == 'year' and existing.get('renewal_reminder_sent_for') != reminder_key:
+        await notifications.send_renewal_reminder(db, existing, next_attempt, (invoice.get('amount_due') or 0) / 100.0)
+        await db.subscriptions.update_one({'stripe_subscription_id': sub_id}, {'$set': {'renewal_reminder_sent_for': reminder_key}})
     await db.subscriptions.update_one(
         {'stripe_subscription_id': sub_id},
         {'$set': {

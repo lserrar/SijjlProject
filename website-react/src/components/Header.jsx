@@ -35,9 +35,11 @@ export default function Header() {
           <Link to="/a-propos" data-testid="nav-about">A propos</Link>
         </nav>
         <div className="nav-auth" data-testid="nav-auth">
-          <Link to="/#preinscription" className="btn-prereg" data-testid="nav-prereg">
-            Pre-inscription
-          </Link>
+          {!user && (
+            <Link to="/inscription" className="btn-prereg" data-testid="nav-register">
+              S'inscrire
+            </Link>
+          )}
           <a href={APP_URL} className="btn-open-app" data-testid="nav-open-app" target="_blank" rel="noopener noreferrer">
             <i className="fas fa-circle-play" />
             Ouvrir l'App
@@ -56,8 +58,7 @@ export default function Header() {
             </div>
           ) : (
             <>
-              <Link to="/inscription" data-testid="nav-register">S'inscrire</Link>
-              <Link to="/connexion" className="btn-accent" data-testid="nav-login">
+              <Link to="/connexion" data-testid="nav-login">
                 Connexion
               </Link>
             </>
@@ -88,9 +89,6 @@ export default function Header() {
           <a href={APP_URL} className="mobile-menu-app-link" data-testid="mobile-nav-open-app">
             <i className="fas fa-circle-play" /> Ouvrir l'App
           </a>
-          <Link to="/#preinscription" className="btn-accent" data-testid="mobile-nav-prereg" onClick={() => setMenuOpen(false)}>
-            Pre-inscription
-          </Link>
           <div className="mobile-menu-divider" />
           {user ? (
             <>
@@ -101,8 +99,8 @@ export default function Header() {
             </>
           ) : (
             <>
-              <Link to="/inscription" data-testid="mobile-nav-register">S'inscrire</Link>
-              <Link to="/connexion" className="btn-accent" data-testid="mobile-nav-login">
+              <Link to="/inscription" className="btn-accent" data-testid="mobile-nav-register">S'inscrire</Link>
+              <Link to="/connexion" data-testid="mobile-nav-login">
                 Connexion
               </Link>
             </>

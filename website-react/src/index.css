@@ -3476,3 +3476,12 @@ p, li {
 .account-prefs { list-style: none; padding: 0; margin: 0 0 8px; display: flex; flex-direction: column; gap: 12px; }
 .account-toggle { display: flex; align-items: center; gap: 12px; cursor: pointer; }
 .account-toggle input { width: 18px; height: 18px; accent-color: #04D182; }
+.account-progress-list, .account-recent { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 18px; }
+.account-progress-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 8px; }
+.account-progress-title { font-family: var(--font-display); font-size: 15px; }
+.account-progress-head .account-small { margin: 4px 0 0; }
+.account-bar { height: 4px; background: var(--border); }
+.account-bar span { display: block; height: 100%; background: var(--accent); transition: width .6s ease; }
+.account-recent { gap: 10px; }
+.account-recent li { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+.account-recent .account-small { margin: 0; }

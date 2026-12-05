@@ -5,8 +5,7 @@ import { AccountCard, Feedback } from './AccountCard'
 const PREFS = [
   ['new_courses', 'Nouveaux cours'],
   ['new_episodes', 'Nouveaux épisodes'],
-  ['weekly_digest', 'Récapitulatif hebdomadaire'],
-  ['subscription_reminder', 'Rappels liés à mon abonnement'],
+  ['subscription_reminder', 'Rappel avant le renouvellement de mon abonnement annuel'],
   ['promotions', 'Offres et actualités Sijill'],
 ]
 

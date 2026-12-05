@@ -50,6 +50,11 @@
     .btn { padding:9px 16px; border-radius:6px; border:none; cursor:pointer; font-size:13px; font-weight:500; }
     .btn-primary { background:var(--brand-primary); color:#000; }
     .btn-secondary { background:transparent; border:1px solid var(--border-subtle); color:var(--text-secondary); }
+    .st-badge { padding:2px 7px; border-radius:3px; font-size:9px; letter-spacing:1px; font-weight:600; margin-left:4px; }
+    .st-draft { background:#3a2a2a; color:#e0a0a0; }
+    .st-preparing { background:#4a3f1d; color:#f0d58a; }
+    .st-final { background:var(--brand-secondary); color:#000; }
+    .course-row { grid-template-columns: 1fr auto auto auto auto; }
 </style>
 
 <div class="page-header" style="display:flex; align-items:center; justify-content:space-between; margin-bottom:24px;">
@@ -70,7 +75,10 @@
         <span class="badge badge-recruit">À RECRUTER</span> intervenant à trouver &nbsp;·&nbsp;
         <span class="badge badge-yt">YT</span> YouTube &nbsp;·&nbsp;
         <span class="badge badge-r2">R2</span> Audio Cloudflare &nbsp;·&nbsp;
-        <span class="badge badge-soon">SOON</span> épisode à venir
+        <span class="badge badge-soon">SOON</span> épisode à venir &nbsp;·&nbsp;
+        <span class="st-badge st-draft">BROUILLON</span> invisible &nbsp;·&nbsp;
+        <span class="st-badge st-preparing">EN PRÉPARATION</span> visible « bientôt » &nbsp;·&nbsp;
+        <span class="st-badge st-final">FINALISÉ</span> accessible
     </div>
 </div>
 
@@ -81,6 +89,12 @@
     <div class="modal">
         <h3 id="courseModalTitle">Modifier le cours</h3>
         <input type="hidden" id="m_course_id">
+        <label>Statut du cours</label>
+        <select id="m_course_status" data-testid="modal-course-status">
+            <option value="draft">Brouillon — invisible sur le site et l'app</option>
+            <option value="preparing">En préparation — visible avec « Bientôt disponible »</option>
+            <option value="final">Finalisé — accessible aux abonnés</option>
+        </select>
         <label>Titre</label>
         <input type="text" id="m_course_title" data-testid="modal-course-title">
         <label>Description courte</label>
@@ -142,6 +156,9 @@ async function api(path, opts={}) {
     if (!r.ok) throw new Error((await r.json()).detail || 'Erreur');
     return r.json();
 }
+
+function courseStatus(c) { return c.is_active === false ? 'draft' : (c.coming_soon ? 'preparing' : 'final'); }
+const STATUS_BADGE = { draft: '<span class="st-badge st-draft">BROUILLON</span>', preparing: '<span class="st-badge st-preparing">EN PRÉPARATION</span>', final: '<span class="st-badge st-final">FINALISÉ</span>' };
 
 function escapeHtml(s) { return (s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
@@ -215,10 +232,11 @@ function renderTree() {
             return `<div>
                 <div class="course-row${recruitingCls} ${c.is_active === false ? 'disabled' : ''}" onclick="toggleCourse('${c.id}')">
                     <div>
-                        <div class="course-title">${escapeHtml(c.title || c.id)} ${isLaunch}${dateBadge}${recruitBadge}</div>
+                        <div class="course-title">${escapeHtml(c.title || c.id)} ${STATUS_BADGE[courseStatus(c)]}${isLaunch}${dateBadge}${recruitBadge}</div>
                         <div class="course-desc">${escapeHtml((c.summary || c.description || '').slice(0,140))}</div>
                     </div>
                     <div class="course-counters">${dispo}/${total} ép. dispo</div>
+                    <button class="course-edit" title="Annoncer par email" ${courseStatus(c) === 'final' ? '' : 'disabled style="opacity:.35;cursor:not-allowed"'} onclick='event.stopPropagation();openAnnounce("${c.id}")' data-testid="announce-course-${c.id}"><i class="fas fa-bullhorn"></i></button>
                     <button class="course-edit" title="${courseLockTitle}" onclick='event.stopPropagation();toggleCourseLock("${c.id}", this)' data-testid="lock-course-${c.id}">${courseLockIcon}</button>
                     <button class="course-edit" onclick='event.stopPropagation();editCourse(${JSON.stringify(c).replace(/'/g, "&apos;")})' data-testid="edit-course-${c.id}"><i class="fas fa-pen"></i> Éditer</button>
                 </div>
@@ -251,6 +269,7 @@ function toggleAll(state) {
 function editCourse(c) {
     document.getElementById('m_course_id').value = c.id;
     document.getElementById('m_course_title').value = c.title || '';
+    document.getElementById('m_course_status').value = courseStatus(c);
     document.getElementById('m_course_summary').value = c.summary || '';
     document.getElementById('m_course_description').value = c.description || '';
     document.getElementById('m_course_r2_prefix').value = '';
@@ -295,10 +314,31 @@ async function saveCourse() {
     const mainSid = document.getElementById('m_course_scholar_id').value;
     body.scholar_id = mainSid || null;
     body.co_scholar_ids = Array.from(document.getElementById('m_course_co_scholar_ids').selectedOptions).map(o => o.value);
+    body.status = document.getElementById('m_course_status').value;
+    const prev = treeData.courses.find(c => c.id === id);
+    const becameFinal = body.status === 'final' && prev && courseStatus(prev) !== 'final';
     try {
         await api(`/admin/courses/${id}`, { method:'PUT', body: JSON.stringify(body) });
         closeModal('courseModal'); await loadTree();
+        if (becameFinal && confirm("Cours finalisé ✅\n\nAnnoncer ce nouveau cours par email aux inscrits qui ont choisi « Nouveaux cours » ?")) {
+            await announce(id, 'new_course');
+        }
     } catch(e) { alert(e.message); }
+}
+
+async function openAnnounce(id) {
+    const c = treeData.courses.find(x => x.id === id);
+    const choice = prompt(`Annonce par email pour « ${c.title} »\n\n1 = Nouveau cours\n2 = Nouveaux épisodes ajoutés\n\nTapez 1 ou 2 :`);
+    if (choice === '1') await announce(id, 'new_course');
+    else if (choice === '2') await announce(id, 'new_episodes');
+}
+
+async function announce(id, type, force = false) {
+    const r = await fetch(`${API}/admin/courses/${id}/announce`, { method:'POST', headers: H, body: JSON.stringify({ type, force }) });
+    const data = await r.json().catch(() => ({}));
+    if (r.status === 409 && confirm(`${data.detail}.\n\nL'envoyer quand même une nouvelle fois ?`)) return announce(id, type, true);
+    if (!r.ok) { alert(data.detail || 'Erreur'); return; }
+    alert(`📣 Envoi lancé vers ${data.total} inscrit(s).\nSuivi dans le menu Emails.`);
 }
 async function saveEpisode() {
     const id = document.getElementById('m_ep_id').value;

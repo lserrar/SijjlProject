@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block title %}Emails · Sijill Admin{% endblock %}
+{% block content %}
+<style>
+    .em-grid { display:grid; grid-template-columns: 1.2fr 1fr; gap:24px; }
+    @media (max-width: 1000px) { .em-grid { grid-template-columns: 1fr; } }
+    .em-card { background:var(--bg-card); border:1px solid var(--border-subtle); border-radius:12px; padding:24px; }
+    .em-card h2 { font-size:16px; margin-bottom:6px; }
+    .em-card p.hint { color:var(--text-muted); font-size:12.5px; margin-bottom:16px; line-height:1.5; }
+    .em-card label { display:block; font-size:11px; text-transform:uppercase; letter-spacing:1.5px; color:var(--text-muted); margin:14px 0 6px; }
+    .em-card input, .em-card textarea { width:100%; background:var(--bg-tertiary); border:1px solid var(--border-subtle); color:var(--text-primary); padding:9px 12px; border-radius:6px; font-family:inherit; font-size:13.5px; }
+    .em-card textarea { min-height:180px; resize:vertical; }
+    .em-row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+    .em-actions { display:flex; gap:10px; margin-top:20px; flex-wrap:wrap; }
+    .btn { padding:9px 16px; border-radius:6px; border:none; cursor:pointer; font-size:13px; font-weight:500; }
+    .btn-primary { background:var(--brand-primary); color:#000; }
+    .btn-secondary { background:transparent; border:1px solid var(--border-subtle); color:var(--text-secondary); }
+    .em-aud { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; margin-bottom:20px; }
+    .em-aud div { background:var(--bg-tertiary); border-radius:8px; padding:12px; }
+    .em-aud strong { display:block; font-size:20px; }
+    .em-aud span { font-size:11px; color:var(--text-muted); }
+    .em-hist { width:100%; border-collapse:collapse; font-size:12.5px; }
+    .em-hist td, .em-hist th { padding:8px 6px; border-bottom:1px solid var(--border-subtle); text-align:left; }
+    .em-hist th { color:var(--text-muted); font-weight:500; font-size:11px; text-transform:uppercase; letter-spacing:1px; }
+    .em-msg { margin-top:14px; font-size:13px; }
+</style>
+
+<div class="page-header" style="margin-bottom:24px;">
+    <h1 style="font-size:24px; font-weight:600;">Emails</h1>
+</div>
+
+<div class="em-grid">
+    <div class="em-card" data-testid="campaign-form">
+        <h2>Offres et actualités</h2>
+        <p class="hint">Envoyé uniquement aux inscrits qui ont coché « Offres et actualités Sijill » dans leurs préférences. Faites d'abord un envoi test vers votre adresse.</p>
+        <label>Objet de l'email</label>
+        <input id="c_subject" data-testid="campaign-subject" placeholder="Les inscriptions sont ouvertes !">
+        <label>Titre affiché dans l'email</label>
+        <input id="c_title" data-testid="campaign-title" placeholder="Bienvenue dans Sijill">
+        <label>Message (une ligne vide = nouveau paragraphe)</label>
+        <textarea id="c_message" data-testid="campaign-message"></textarea>
+        <div class="em-row">
+            <div><label>Texte du bouton (facultatif)</label><input id="c_cta_label" data-testid="campaign-cta-label" placeholder="Découvrir les formules"></div>
+            <div><label>Lien du bouton</label><input id="c_cta_url" data-testid="campaign-cta-url" placeholder="https://sijillproject.com/tarification"></div>
+        </div>
+        <div class="em-actions">
+            <button class="btn btn-secondary" onclick="sendCampaign(true)" data-testid="campaign-test-btn"><i class="fas fa-vial"></i> Envoyer un test à moi</button>
+            <button class="btn btn-primary" onclick="sendCampaign(false)" data-testid="campaign-send-btn"><i class="fas fa-paper-plane"></i> Envoyer à tous</button>
+        </div>
+        <div class="em-msg" id="c_msg" data-testid="campaign-msg"></div>
+    </div>
+
+    <div>
+        <div class="em-card" style="margin-bottom:24px;">
+            <h2>Audience</h2>
+            <p class="hint">Nombre d'inscrits qui recevront chaque type d'email.</p>
+            <div class="em-aud" id="audience" data-testid="email-audience"></div>
+            <p class="hint" style="margin:0;">Les annonces « Nouveau cours » et « Nouveaux épisodes » se déclenchent depuis le <a href="/api/admin-panel/tree" style="color:var(--brand-primary);">Catalogue</a>. Les rappels d'abonnement (renouvellement annuel, échec de paiement) partent automatiquement.</p>
+        </div>
+        <div class="em-card">
+            <h2>Historique des envois</h2>
+            <table class="em-hist"><thead><tr><th>Date</th><th>Type</th><th>Objet</th><th>Envoyés</th></tr></thead>
+            <tbody id="history" data-testid="campaign-history"></tbody></table>
+        </div>
+    </div>
+</div>
+
+<script>
+const H = { 'Authorization': `Bearer ${localStorage.getItem('adminToken')}`, 'Content-Type': 'application/json' };
+const KIND = { new_course: 'Nouveau cours', new_episodes: 'Nouveaux épisodes', promotion: 'Offre / actualité' };
+const PREF = { new_courses: 'Nouveaux cours', new_episodes: 'Nouveaux épisodes', subscription_reminder: 'Rappels abonnement', promotions: 'Offres et actualités' };
+const esc = s => (s || '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+async function api(path, opts = {}) {
+    const r = await fetch(`/api${path}`, { headers: H, ...opts });
+    if (r.status === 401 || r.status === 403) { location.href = '/api/admin-panel/login'; return; }
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Erreur');
+    return data;
+}
+
+async function loadAll() {
+    const aud = await api('/admin/emails/audience');
+    document.getElementById('audience').innerHTML = Object.entries(PREF).map(([k, l]) => `<div><strong>${aud[k] ?? 0}</strong><span>${l}</span></div>`).join('');
+    const hist = await api('/admin/emails/campaigns');
+    document.getElementById('history').innerHTML = hist.length ? hist.map(c => `<tr>
+        <td>${new Date(c.created_at).toLocaleDateString('fr-FR')}</td>
+        <td>${KIND[c.kind] || c.kind}</td>
+        <td>${esc(c.subject)}</td>
+        <td>${c.status === 'sending' ? '<i class="fas fa-spinner fa-spin"></i> ' : ''}${c.sent}/${c.total}${c.failed ? ` <span style="color:var(--danger)">(${c.failed} échec)</span>` : ''}</td>
+    </tr>`).join('') : '<tr><td colspan="4" style="color:var(--text-muted)">Aucun envoi pour le moment.</td></tr>';
+    if (hist.some(c => c.status === 'sending')) setTimeout(loadAll, 4000);
+}
+
+async function sendCampaign(test) {
+    const msg = document.getElementById('c_msg');
+    const body = {
+        subject: document.getElementById('c_subject').value.trim(),
+        title: document.getElementById('c_title').value.trim(),
+        message: document.getElementById('c_message').value,
+        cta_label: document.getElementById('c_cta_label').value.trim(),
+        cta_url: document.getElementById('c_cta_url').value.trim(),
+        test,
+    };
+    if (!body.subject || !body.message.trim()) { msg.style.color = 'var(--danger)'; msg.textContent = 'Objet et message requis.'; return; }
+    if (!test) {
+        const aud = await api('/admin/emails/audience');
+        if (!confirm(`Envoyer « ${body.subject} » à ${aud.promotions} inscrit(s) ?`)) return;
+    }
+    msg.style.color = 'var(--text-muted)'; msg.textContent = 'Envoi…';
+    try {
+        const r = await api('/admin/emails/campaign', { method: 'POST', body: JSON.stringify(body) });
+        msg.style.color = 'var(--brand-primary)';
+        msg.textContent = test ? `Test envoyé à ${r.sent_to}. Vérifiez votre boîte (et les spams).` : `Envoi lancé vers ${r.total} inscrit(s).`;
+        loadAll();
+    } catch (e) { msg.style.color = 'var(--danger)'; msg.textContent = e.message; }
+}
+
+loadAll().catch(e => { document.getElementById('history').innerHTML = `<tr><td colspan="4" style="color:var(--danger)">${esc(e.message)}</td></tr>`; });
+</script>
+{% endblock %}
