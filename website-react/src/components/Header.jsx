@@ -44,8 +44,8 @@ export default function Header() {
           </a>
           {user ? (
             <div className="user-menu">
-              <Link to="/mon-compte" className="user-account-link" data-testid="nav-my-account" title="Mon compte">
-                <span className="user-name">{user.name || user.email}</span>
+              <Link to="/mon-compte" className="user-account-link" data-testid="nav-my-account" title={user.name || user.email}>
+                <span className="user-name">Mon compte</span>
                 <div className="user-avatar" data-testid="user-avatar">
                   {(user.name || user.email || '?')[0].toUpperCase()}
                 </div>
@@ -94,7 +94,7 @@ export default function Header() {
           <div className="mobile-menu-divider" />
           {user ? (
             <>
-              <Link to="/mon-compte" className="mobile-menu-user" onClick={() => setMenuOpen(false)} data-testid="mobile-nav-my-account">Mon compte · {user.name || user.email}</Link>
+              <Link to="/mon-compte" className="mobile-menu-user" onClick={() => setMenuOpen(false)} data-testid="mobile-nav-my-account"><i className="fas fa-user-circle" /> Mon compte</Link>
               <button className="btn-accent mobile-menu-logout" onClick={() => { logout(); setMenuOpen(false) }} data-testid="mobile-logout-btn">
                 Quitter
               </button>
