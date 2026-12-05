@@ -870,7 +870,7 @@ p, li {
   font-size: 9px;
   letter-spacing: 2px;
   text-transform: uppercase;
-  color: var(--text-dim);
+  color: var(--text-muted);
   cursor: pointer;
   transition: color 0.3s;
 }
