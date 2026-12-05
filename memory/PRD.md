@@ -20,6 +20,10 @@
 - Préférences : new_courses, new_episodes, subscription_reminder, promotions (weekly_digest retiré du site).
 - Mon compte : section « Ma progression » (GET /api/user/progress/summary). Header : « S'inscrire » vert remplace « Pré-inscription ». Tests iteration_42.
 
+## Cohérence lancement (déc. 2026)
+- Catalogue : « Lancement — 14 décembre 2026 », total = nb de cours distincts (= stat accueil, dynamique). drop_past_date_label masque les dates de disponibilité passées (/catalogue, /courses, /courses/{id}) ; v15p retire aussi « (mois 2026) » passés des descriptions.
+- Orthographes canoniques (code + migration v15p à chaque démarrage) : Cédric Molino-Machetto, Yannis Mahil, Grégory Vandamme, Meyssa Ben Saâd, Ibn Khaldūn (bibliographies non modifiées). Tests iteration_43/44.
+
 ## Problème original
 Plateforme e-learning d'études islamiques "Sijill Project" avec :
 - **Site principal** : `sijillproject.com` (React/Vite)

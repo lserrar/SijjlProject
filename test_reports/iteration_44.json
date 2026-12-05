@@ -1,0 +1,17 @@
+{
+  "summary": "Iter44 checked the v15p fix that removes past-month parentheticals. 1) GET /api/courses/cours-debuts-islam: the description has no '(juillet 2026)', 'sept.', 'oct.' or 'nov.' 2026 text. 2) Live migration test: TEST_ module and course docs were inserted, the backend was restarted and the result read after 25s. The description became 'A B (janvier 2027) C (décembre 2026)'. The summary 'X (sept. 2026) Y (oct. 2026) Z (nov. 2026) W (Juin 2026).' became 'X Y Z W.' (capitalised month handled). A non-description field ('other_text') was left alone. The log shows v15p touched 2 docs. Both TEST_ docs were deleted. 3) A DB scan of scholars, courses, modules, audios and cursus found no past-month 2026 text left, except raw available_date values ('mai 2026', 'sept. 2026'). These were already confirmed in iter43 to be returned as null by the API. 4) Regression pytest: test_iter43_dates_names, test_seo_ssr_wave1 and test_seo_wave2_og_slugs, 109/109 passed. 5) Website (/api/site): the home page, the course page and the catalogue show no past-month text and no wrong name spellings. The catalogue eyebrow 'Lancement — 14 décembre 2026' is present. There are 22 cards and 12 BIENTÔT badges. Home shows 22 COURS and the catalogue shows 22 cours.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/iter44_month_paren_migration_check.py", "/app/backend/tests/test_iter43_dates_names.py", "/app/test_reports/pytest/iter44.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "month_paren only applies to the keys 'description' and 'summary'. Other editorial fields (e.g. long_description or subtitle, if added later) would not be cleaned. None contain past months today.",
+    "Raw available_date values in the DB stay as 'mai 2026' / 'sept. 2026'. They are filtered when read via drop_past_date_label. This is fine, but every new endpoint that exposes available_date must also call it."
+  ],
+  "updated_files": ["/app/backend/tests/iter44_month_paren_migration_check.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Temporary TEST_ module and course docs were created and then deleted by id.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run iter44_month_paren_migration_check.py and iter43_v15p_migration_check.py as plain python scripts: they restart the backend. The website is at http://localhost:8001/api/site/*. Compare against textContent, because the text is uppercased with CSS."
+}
