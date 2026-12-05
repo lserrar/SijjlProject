@@ -1,0 +1,32 @@
+{
+  "summary": "Iter43 tested the launch-date and name-spelling fixes in the backend and on the website (React at localhost:8001/api/site). Results: 4/4 new pytest tests pass, and the regressions test_seo_ssr_wave1 and test_seo_wave2_og_slugs pass too (109/109 in total). The v15p startup migration was checked live and works. All requested UI checks pass. One content leftover remains: the description of cours-debuts-islam contains the text '(juillet 2026)', a past month shown on the course page and inside the truncated home card text.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "data: courses.cours-debuts-islam.description", "issue": "The free-text description says 'Ce cours couvre : • Muhammad et les débuts de l'islam (juillet 2026) …'. drop_past_date_label only cleans available_date fields, so this past month still shows on /cours/cours-debuts-islam (in the full description) and in the home 'Histoire du monde islamique' card text (truncated on screen)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter43_dates_names.py", "/app/backend/tests/iter43_v15p_migration_check.py", "/app/test_reports/pytest/iter43.xml"],
+  "action_items": [
+    "Remove or update '(juillet 2026)' in the description of cours-debuts-islam: edit it through admin or add the change to a migration."
+  ],
+  "critical_code_review_comments": [
+    "v15p only rewrites top-level string fields. Text nested inside lists or dicts is not normalised (for example embedded module or episode objects, or a teaser list). That works with the current data (the DB scan, nested fields included, found 0 bad spellings), but future nested content would be missed.",
+    "In v15p the skip-key substring 'id' also matches keys like 'video*', 'provider' and 'hidden*', so any text in such fields would never be normalised. Matching whole keys or suffixes would be safer.",
+    "drop_past_date_label keeps a range whose end month has not passed: 'mars 2026 → décembre 2026' is still shown with its past start month. Consider showing only the end month.",
+    "CourseDetail.jsx getEpisodeStatus still turns episode published_at (e.g. '2026-05' or '2026-07') into 'À venir · Mai 2026' for episodes that have no media yet. No such episode exists in the launch catalogue right now, but it would show a past date as soon as one does. Hide past months on the frontend too, or send drop_past_date_label output to it.",
+    "The SSR {n_courses} value uses count_documents(is_launch_catalog), while the frontend counts distinct course_id in /api/catalogue. Both give 22 today, but they could drift apart, e.g. a launch course with 0 visible modules."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter43_dates_names.py", "/app/backend/tests/iter43_v15p_migration_check.py"],
+  "success_rate": {"backend": "100%", "frontend": "100% of requested checks (1 minor content leftover)"},
+  "seed_data_creation": "Temporary course TEST_iter43_v15p was inserted for the v15p check, then deleted (0 remaining). Backend was restarted once with supervisorctl.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Website is at http://localhost:8001/api/site/*. The catalogue has 22 cards, 22 distinct courses and 12 'BIENTÔT' badges; all available_date values are null as of Dec 2026. Text is uppercased with CSS, so compare against textContent rather than inner_text. Run iter43_v15p_migration_check.py as a plain script (python), not with pytest: it restarts the backend.",
+  "rca of the issue": "The past dates came from free-form available_date labels (from course docs or aggregated from episodes) that were never checked against the current month. Fixed by drop_past_date_label, applied in /catalogue, /courses and /courses/{id}. Old name spellings in the seeds are fixed by the v15p startup migration (verified live). The one remaining past date is free-text inside a course description."
+}

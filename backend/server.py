@@ -5580,6 +5580,8 @@ async def seed_data():
             (re.compile(r'Khaldûn'), 'Khaldūn'),
         ]
         skip = ('key', 'url', 'prefix', 'photo', 'r2', 'file', 'slug', 'id')
+        # Planned-month mentions like " (juillet 2026)" in editorial text — removed once the month is over.
+        month_paren = re.compile(r'\s*\(((?:janv|févr|fevr|mars|avr|mai|juin|juil|août|aout|sept|oct|nov|déc|dec)[a-zéû]*\.?\s+\d{4})\)', re.I)
         v15p = 0
         for coll in ('scholars', 'courses', 'modules', 'audios', 'cursus'):
             async for d in db[coll].find({}):
@@ -5590,6 +5592,8 @@ async def seed_data():
                     nv = v
                     for rx, rep in fixes:
                         nv = rx.sub(rep, nv)
+                    if k in ('description', 'summary'):
+                        nv = month_paren.sub(lambda mm: '' if drop_past_date_label(mm.group(1)) is None else mm.group(0), nv)
                     if nv != v:
                         upd[k] = nv
                 if upd:
