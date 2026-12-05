@@ -8,6 +8,11 @@
 - Compatibilité API Stripe 2025-03-31+ : période lue sur items.data[0], id d'abonnement de facture via parent.subscription_details, fin de période = ligne de facture (pas invoice.period_end). Tests iteration_39.
 - Attention : le preview utilise la clé Stripe LIVE (vrais paiements).
 
+## Espace « Mon compte » (déc. 2026) — /mon-compte
+- Sections : abonnement (formule, statut, échéance, engagement x/12, résiliation selon engagement, portail Stripe factures/carte), infos (prénom, nom, email — mot de passe requis pour changer d'email), mot de passe, parrainage (lien /inscription?ref=CODE) + carte cadeau, préférences d'emails, suppression du compte (bloquée si abonnement en cours).
+- Endpoints : PUT /api/user/profile, POST /api/auth/change-password, POST /api/subscription/portal. Emails : recherche insensible à la casse (email_ci) au register/login/profil, stockés en minuscules.
+- Prérequis prod : activer le portail client dans Stripe (Paramètres → Facturation → Portail client → Enregistrer). Tests iteration_40.
+
 ## Problème original
 Plateforme e-learning d'études islamiques "Sijill Project" avec :
 - **Site principal** : `sijillproject.com` (React/Vite)

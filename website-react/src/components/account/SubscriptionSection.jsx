@@ -72,8 +72,10 @@ export function SubscriptionSection() {
       {confirmCancel && (
         <div className="account-confirm" data-testid="subscription-cancel-confirm">
           <p>Confirmer la résiliation ? Votre accès restera ouvert jusqu'au {fmtDate(sub.current_period_end)}.</p>
-          <button className="account-btn-danger" onClick={cancel} disabled={busy} data-testid="subscription-cancel-yes">Oui, résilier</button>
-          <button className="btn-outline account-ml" onClick={() => setConfirmCancel(false)} data-testid="subscription-cancel-no">Annuler</button>
+          <div className="account-actions">
+            <button className="account-btn-danger" onClick={cancel} disabled={busy} data-testid="subscription-cancel-yes">Oui, résilier</button>
+            <button className="btn-outline" onClick={() => setConfirmCancel(false)} data-testid="subscription-cancel-no">Annuler</button>
+          </div>
         </div>
       )}
       <Feedback msg={msg} />

@@ -635,6 +635,10 @@ async def get_current_user(request: Request) -> Optional[dict]:
     user = await db.users.find_one({'user_id': payload.get('user_id')}, {'_id': 0})
     return user
 
+def email_ci(email: str) -> dict:
+    """Case-insensitive exact match on users.email."""
+    return {'$regex': f'^{re.escape(email.strip())}$', '$options': 'i'}
+
 def hash_password(pw: str) -> str:
     return hashlib.sha256((pw + JWT_SECRET).encode()).hexdigest()
 
@@ -992,19 +996,19 @@ def generate_referral_code(user_id: str, name: str) -> str:
 
 @api_router.post("/auth/register")
 async def register(body: RegisterRequest):
-    existing = await db.users.find_one({'email': body.email})
+    existing = await db.users.find_one({'email': email_ci(body.email)})
     if existing:
         raise HTTPException(400, "Email déjà utilisé")
     user_id = f"user_{uuid.uuid4().hex[:12]}"
     now = datetime.now(timezone.utc)
-    role = 'admin' if body.email in ADMIN_EMAILS else 'user'
+    role = 'admin' if body.email.lower() in ADMIN_EMAILS else 'user'
     
     # Generate unique referral code for this user
     referral_code = generate_referral_code(user_id, body.name)
     
     user_doc = {
         'user_id': user_id,
-        'email': body.email,
+        'email': body.email.lower().strip(),
         'name': body.name,
         'password_hash': hash_password(body.password),
         'picture': f"https://ui-avatars.com/api/?name={body.name.replace(' ','+')}&background=04D182&color=000&bold=true",
@@ -1082,14 +1086,13 @@ async def register(body: RegisterRequest):
 
 @api_router.post("/auth/login")
 async def login(body: LoginRequest):
-    user = await db.users.find_one({'email': body.email}, {'_id': 0})
+    user = await db.users.find_one({'email': email_ci(body.email)}, {'_id': 0})
     logger.info(f"Login attempt: email={body.email}, user_found={user is not None}")
     if not user:
         raise HTTPException(401, "Email ou mot de passe incorrect")
     
     stored_hash = user.get('password_hash')
     computed_hash = hash_password(body.password)
-    logger.info(f"Login: stored_hash={stored_hash[:20]}..., computed_hash={computed_hash[:20]}...")
     
     if stored_hash != computed_hash:
         raise HTTPException(401, "Email ou mot de passe incorrect")
@@ -1408,7 +1411,7 @@ async def update_profile(body: ProfileUpdateRequest, request: Request):
             raise HTTPException(400, "Votre compte est lié à Google ou Apple : l'email ne peut pas être modifié ici.")
         if not body.current_password or hash_password(body.current_password) != user['password_hash']:
             raise HTTPException(400, "Mot de passe actuel incorrect")
-        if await db.users.find_one({'email': new_email}, {'_id': 1}):
+        if await db.users.find_one({'email': email_ci(new_email), 'user_id': {'$ne': user['user_id']}}, {'_id': 1}):
             raise HTTPException(400, "Cet email est déjà utilisé")
         update['email'] = new_email
     await db.users.update_one({'user_id': user['user_id']}, {'$set': update})
@@ -12208,6 +12211,8 @@ async def delete_user_account(request: Request):
     # Delete user data from various collections
     await db.user_favorites.delete_many({'user_id': user_id})
     await db.payment_transactions.delete_many({'user_id': user_id})
+    await db.notification_preferences.delete_many({'user_id': user_id})
+    await db.users.update_many({'referred_by': user_id}, {'$set': {'referred_by': None}})
     
     # Delete the user account
     result = await db.users.delete_one({'user_id': user_id})
@@ -13004,7 +13009,7 @@ async def subscription_cancel(request: Request):
         raise HTTPException(404, str(exc))
     except Exception as exc:
         logger.exception(f"subscription_cancel error: {exc}")
-        raise HTTPException(500, f"Erreur Stripe: {str(exc)}")
+        raise HTTPException(502, "La résiliation n'a pas pu être enregistrée. Réessayez dans un instant ou contactez-nous.")
 
 
 @api_router.post("/subscription/portal")

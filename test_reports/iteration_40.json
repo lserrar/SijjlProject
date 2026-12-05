@@ -1,0 +1,38 @@
+{
+  "summary": "Tested the 'Mon compte' account area end to end: backend profile, password, portal, delete-account, referral and SEO/robots, plus the website UI at http://localhost:8001/api/site/mon-compte. All 15 backend tests passed. Every requested UI flow passed. Seeded subscription states worked: monthly showed the commitment lock, yearly showed the cancel button and the confirm box. The Stripe cancel failure on the fake id is shown as an error message. Found 1 medium backend bug (emails that differ only by case can end up on two accounts) and a few minor UX/code issues.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/user/profile (+ POST /api/auth/register)", "issue": "Duplicate check can be bypassed by changing letter case. Register stores body.email as given, and EmailStr only lowercases the domain, so 'TEST_Upper_x@example.com' is stored mixed-case. update_profile lowercases the new email and then does an exact find_one, so another user could switch to 'test_upper_x@example.com' (200 OK). Result: two accounts with the same email except for case. Fix: lowercase the email at register/login, or use a case-insensitive lookup in update_profile (and ideally a unique index on the lowercased email)."},
+      {"endpoint": "POST /api/subscription/cancel", "issue": "The raw Stripe error is sent to the user ('Erreur Stripe: Request req_... No such subscription'). Show a friendly French message and keep the details in the logs."},
+      {"endpoint": "DELETE /api/user/delete-account", "issue": "Leaves orphaned data: subscriptions, notification_preferences and referrals docs stay, and referred_by on the referred users still points to the deleted user_id."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/mon-compte subscription cancel confirm", "issues": ["The 'Annuler' button (subscription-cancel-no) is full width with the account-ml left margin, so it sits indented and misaligned under the full-width 'Oui, résilier' button"]},
+      {"screen": "Header (desktop)", "issues": ["The 'Quitter' logout link has very low contrast (dark grey on black). This was already there before this change."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_my_account.py", "/app/backend/tests/ui_seed_helper.py", "/app/test_reports/pytest/pytest_my_account.xml"],
+  "action_items": [
+    "Normalise emails to lowercase at register/login, and make the update_profile duplicate check case-insensitive",
+    "Replace the raw Stripe error text in /subscription/cancel with a friendly message",
+    "Optional: on delete-account, also clean up subscriptions/notification_preferences/referrals",
+    "Optional: fix the alignment of the 'Annuler' button in the cancel confirm box"
+  ],
+  "critical_code_review_comments": [
+    "register(): email is not lowercased before saving, while update_profile lowercases it. The two are inconsistent and this causes the duplicate bug above.",
+    "ProfileSection keeps the 'parts' state that is computed once, which is fine. After an email change the 'current password' field correctly disappears, because user.email is updated through setUser.",
+    "Feedback components reuse data-testid='account-feedback' in every section. Tests need to scope by section; a per-section testid would be more robust."
+  ],
+  "updated_files": ["/app/backend/tests/test_my_account.py", "/app/backend/tests/ui_seed_helper.py"],
+  "success_rate": {"backend": "100% (15/15), plus 1 extra edge-case bug found", "frontend": "100% of the requested flows"},
+  "seed_data_creation": "Test users were created with TEST_ names and test_ui_*/test_acc_* emails. Fake subscription docs (stripe_subscription_id 'sub_fake') were seeded only for those users. Everything was deleted by user_id afterwards and the check confirmed 0 left. No real Stripe payment or subscription was created; the cancel call failed on the fake id as expected.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Website React is at http://localhost:8001/api/site/*. Run: pytest /app/backend/tests/test_my_account.py -p no:xdist. UI seed helper: python /app/backend/tests/ui_seed_helper.py user | sub_monthly <uid> | sub_yearly <uid> | cleanup <uids...>. Verified: logged-out visit redirects to /connexion?next=/mon-compte and returns to /mon-compte after login; nav-my-account links to /mon-compte; profile save updates the header name; the email change field appears and 'Mot de passe actuel incorrect' is shown on a wrong password; password mismatch, wrong current and success messages; referral link is <origin>/api/site/inscription?ref=CODE (copied to clipboard); gift-offer goes to /cadeau; prefs persist after reload; delete needs 'SUPPRIMER', is blocked with an active sub, and on success logs out and goes to /; register?ref shows the banner and sets referred_by.",
+  "rca of the issue": "Duplicate email: pydantic EmailStr only lowercases the domain part. register() saves body.email as-is, and update_profile compares the lowercased new email with an exact-match query, so mixed-case stored emails are never matched."
+}
