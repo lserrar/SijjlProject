@@ -52,8 +52,13 @@ export default function PaymentSuccess() {
               Votre abonnement <strong style={{ color: 'var(--text)' }}>{PLAN_LABELS[state.data.plan_id] || state.data.plan_id}</strong> est actif.
               {state.data.current_period_end && <> Prochaine échéance : <strong style={{ color: 'var(--text)' }}>{new Date(state.data.current_period_end).toLocaleDateString('fr-FR')}</strong>.</>}
             </p>
-            <a href={APP_URL} className="btn-accent" style={{ display: 'inline-block', marginTop: 28 }} data-testid="payment-success-open-app">Accéder aux cours</a>
-            <div><Link to="/catalogue" style={{ display: 'inline-block', marginTop: 22, color: 'var(--brand-secondary)', fontSize: 11, letterSpacing: 2.5, textTransform: 'uppercase' }}>Voir le catalogue</Link></div>
+            <p style={{ fontSize: 15, color: 'var(--text-muted)', marginTop: 24 }}>Où voulez-vous continuer ?</p>
+            <div style={{ display: 'flex', gap: 14, justifyContent: 'center', flexWrap: 'wrap', marginTop: 14 }}>
+              <a href={APP_URL} className="btn-accent" data-testid="payment-success-open-app">Écouter dans l'application</a>
+              <Link to="/mon-compte" className="btn-outline" data-testid="payment-success-account">Rester sur le site</Link>
+            </div>
+            <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 16 }}>Les cours audio s'écoutent dans l'application ; votre compte, vos factures et le catalogue restent accessibles sur le site.</p>
+            <div><Link to="/catalogue" style={{ display: 'inline-block', marginTop: 18, color: 'var(--brand-secondary)', fontSize: 11, letterSpacing: 2.5, textTransform: 'uppercase' }} data-testid="payment-success-catalogue">Voir le catalogue</Link></div>
           </>
         )}
         {state.status === 'error' && (
