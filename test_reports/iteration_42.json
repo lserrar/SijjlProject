@@ -1,0 +1,32 @@
+{
+  "summary": "Backend + UI testing of course editorial status (Brouillon/En préparation/Finalisé), email announce/campaigns, audience, progress summary, Mon compte 'Ma progression', header S'inscrire, Stripe reminder dedupe. All 10 requested features work. 21/22 pytest pass; the only failure: through the public preview URL, the SMTP-failure 502 on test send is replaced by a Cloudflare HTML error page, so the JSON detail is lost. On localhost the 502 returns JSON correctly and the admin UI shows 'Échec de l'envoi : Authentication failed'. The v15e migration with status_locked=True was checked by a real backend restart: cours-ismaelisme stayed draft. Its state was then restored (is_active=true, coming_soon=true, status_locked/finalized_at removed).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/admin/emails/campaign (test:true)", "issue": "Returns HTTP 502 when SMTP fails. Behind the Cloudflare/ingress proxy, the 502 body is replaced by a Cloudflare HTML error page, so the admin UI cannot show the detail (r.json() fails). Use a 4xx code (e.g. 400/424) or 200 with {success:false}."},
+      {"endpoint": "notifications.start_campaign", "issue": "asyncio.create_task result is not kept (the task can be garbage-collected), and a backend restart mid-send leaves the campaign stuck in status 'sending' forever. Keep a reference to the task, or mark stale 'sending' campaigns on startup."},
+      {"endpoint": "_on_invoice_upcoming", "issue": "renewal_reminder_sent_for is set even when send_email fails, so a failed SMTP send is never retried. Acceptable but worth knowing."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter42_course_status_emails.py", "/app/backend/tests/test_iter42_stripe_reminders.py", "/app/test_reports/pytest/pytest_iter42.xml"],
+  "action_items": [
+    "Change the SMTP-failure status code of POST /api/admin/emails/campaign test:true from 502 to a 4xx (or 200 + success:false) so the message survives the proxy in preview/prod",
+    "Keep references to the campaign background tasks; handle campaigns left in 'sending' after a restart"
+  ],
+  "critical_code_review_comments": [
+    "tree.html saveCourse always sends body.status, so any edit (even title only) sets status_locked=True and the v15e migration stops managing that course's visibility. Probably intended, but it should be documented to the admin.",
+    "recipients() defaults new_courses/new_episodes/subscription_reminder to True for users who never saved preferences (opt-out model). Check that this matches the consent / RGPD intent; promotions is opt-in.",
+    "Audience counts in preview: new_courses 33, new_episodes 32, subscription_reminder 33, promotions 1."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter42_course_status_emails.py", "/app/backend/tests/test_iter42_stripe_reminders.py"],
+  "success_rate": {"backend": "95% (21/22, the failure is the 502 proxy issue)", "frontend": "100%"},
+  "seed_data_creation": "Created and deleted: TEST_ course (via POST /admin/courses), TEST_ users, user_progress docs on cours-al-farabi audios, email_campaigns docs (pytest + one inserted TEST_camp_iter42 for the history UI), sub_TEST_ subscriptions. All removed by id. cours-ismaelisme was switched draft -> final through the UI and then restored by hand. cours-al-kindi was not modified by me (still final + status_locked, set earlier by E1).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Use EXPO_PUBLIC_BACKEND_URL (frontend/.env has no REACT_APP_BACKEND_URL). Website at http://localhost:8001/api/site/*, admin at /api/admin-panel/* (set localStorage adminToken). SMTP is broken in preview (535). Announce tests run on a throwaway TEST_ course so real courses are never marked as announced."
+}

@@ -13,6 +13,13 @@
 - Endpoints : PUT /api/user/profile, POST /api/auth/change-password, POST /api/subscription/portal. Emails : recherche insensible à la casse (email_ci) au register/login/profil, stockés en minuscules.
 - Prérequis prod : activer le portail client dans Stripe (Paramètres → Facturation → Portail client → Enregistrer). Tests iteration_40.
 
+## Statuts de cours & emails (déc. 2026)
+- Admin → Catalogue (tree) : statut Brouillon (is_active=False) / En préparation (coming_soon=True) / Finalisé ; `status_locked` empêche la migration v15e d'écraser le statut. Au passage en Finalisé, proposition d'annonce email ; bouton 📣 (nouveau cours / nouveaux épisodes).
+- Admin → Emails : campagnes « Offres et actualités » (test vers soi, envoi, historique, audience). utils/notifications.py (envoi en tâche de fond, 0,3 s entre emails).
+- Rappels automatiques : invoice.upcoming (annuel uniquement, si préférence) et invoice.payment_failed (toujours, 1 fois par facture).
+- Préférences : new_courses, new_episodes, subscription_reminder, promotions (weekly_digest retiré du site).
+- Mon compte : section « Ma progression » (GET /api/user/progress/summary). Header : « S'inscrire » vert remplace « Pré-inscription ». Tests iteration_42.
+
 ## Problème original
 Plateforme e-learning d'études islamiques "Sijill Project" avec :
 - **Site principal** : `sijillproject.com` (React/Vite)

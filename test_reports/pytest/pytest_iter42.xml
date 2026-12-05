@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="19" time="79.740" timestamp="2026-12-05T15:43:32.471317+00:00" hostname="agent-env-b33d9cd1-0a29-40db-9dee-790da37d8da3"><testcase classname="tests.test_iter42_course_status_emails.TestCourseStatus" name="test_status_mapping[draft-False-True]" time="18.894" /><testcase classname="tests.test_iter42_course_status_emails.TestCourseStatus" name="test_status_mapping[preparing-True-True]" time="0.195" /><testcase classname="tests.test_iter42_course_status_emails.TestCourseStatus" name="test_status_mapping[final-True-False]" time="0.194" /><testcase classname="tests.test_iter42_course_status_emails.TestCourseStatus" name="test_finalized_at_set_once" time="1.237" /><testcase classname="tests.test_iter42_course_status_emails.TestCourseStatus" name="test_invalid_status" time="0.083" /><testcase classname="tests.test_iter42_course_status_emails.TestAnnounce" name="test_announce_not_final_400" time="0.176" /><testcase classname="tests.test_iter42_course_status_emails.TestAnnounce" name="test_announce_invalid_type" time="0.092" /><testcase classname="tests.test_iter42_course_status_emails.TestAnnounce" name="test_announce_new_course_flow" time="0.438" /><testcase classname="tests.test_iter42_course_status_emails.TestAnnounce" name="test_announce_new_episodes" time="0.077" /><testcase classname="tests.test_iter42_course_status_emails.TestAnnounce" name="test_announce_non_admin_403" time="1.608" /><testcase classname="tests.test_iter42_course_status_emails.TestAnnounce" name="test_campaign_finishes" time="54.019" /><testcase classname="tests.test_iter42_course_status_emails.TestCampaigns" name="test_test_send" time="1.388"><failure message="requests.exceptions.JSONDecodeError: Expecting value: line 1 column 1 (char 0)">/root/.venv/lib/python3.11/site-packages/requests/models.py:976: in json
+    return complexjson.loads(self.text, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/json/__init__.py:346: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/json/decoder.py:337: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/json/decoder.py:355: in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+E   json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+During handling of the above exception, another exception occurred:
+tests/test_iter42_course_status_emails.py:153: in test_test_send
+    assert "Échec de l'envoi" in r.json()["detail"]
+                                 ^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/models.py:980: in json
+    raise RequestsJSONDecodeError(e.msg, e.doc, e.pos)
+E   requests.exceptions.JSONDecodeError: Expecting value: line 1 column 1 (char 0)</failure></testcase><testcase classname="tests.test_iter42_course_status_emails.TestCampaigns" name="test_missing_fields" time="0.160" /><testcase classname="tests.test_iter42_course_status_emails.TestCampaigns" name="test_promotion_campaign" time="0.248" /><testcase classname="tests.test_iter42_course_status_emails.TestCampaigns" name="test_audience_keys" time="0.096" /><testcase classname="tests.test_iter42_course_status_emails.TestCampaigns" name="test_campaign_non_admin" time="0.160" /><testcase classname="tests.test_iter42_course_status_emails.TestProgressSummary" name="test_empty" time="0.079" /><testcase classname="tests.test_iter42_course_status_emails.TestProgressSummary" name="test_unauth" time="0.289" /><testcase classname="tests.test_iter42_course_status_emails.TestProgressSummary" name="test_seeded" time="0.094" /></testsuite></testsuites>

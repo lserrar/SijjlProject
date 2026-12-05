@@ -87,7 +87,7 @@ async function loadAll() {
         <td>${new Date(c.created_at).toLocaleDateString('fr-FR')}</td>
         <td>${KIND[c.kind] || c.kind}</td>
         <td>${esc(c.subject)}</td>
-        <td>${c.status === 'sending' ? '<i class="fas fa-spinner fa-spin"></i> ' : ''}${c.sent}/${c.total}${c.failed ? ` <span style="color:var(--danger)">(${c.failed} échec)</span>` : ''}</td>
+        <td>${c.status === 'sending' ? '<i class="fas fa-spinner fa-spin"></i> ' : ''}${c.sent}/${c.total}${c.failed ? ` <span style="color:var(--danger)">(${c.failed} échec)</span>` : ''}${c.status === 'interrupted' ? ' <span style="color:var(--danger)">(interrompu)</span>' : ''}</td>
     </tr>`).join('') : '<tr><td colspan="4" style="color:var(--text-muted)">Aucun envoi pour le moment.</td></tr>';
     if (hist.some(c => c.status === 'sending')) setTimeout(loadAll, 4000);
 }

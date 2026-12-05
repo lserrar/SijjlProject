@@ -527,8 +527,8 @@ async def _on_invoice_upcoming(db, invoice: dict):
     existing = await db.subscriptions.find_one({'stripe_subscription_id': sub_id}, {'_id': 0})
     reminder_key = next_attempt.date().isoformat()
     if existing and existing.get('interval') == 'year' and existing.get('renewal_reminder_sent_for') != reminder_key:
-        await notifications.send_renewal_reminder(db, existing, next_attempt, (invoice.get('amount_due') or 0) / 100.0)
-        await db.subscriptions.update_one({'stripe_subscription_id': sub_id}, {'$set': {'renewal_reminder_sent_for': reminder_key}})
+        if await notifications.send_renewal_reminder(db, existing, next_attempt, (invoice.get('amount_due') or 0) / 100.0):
+            await db.subscriptions.update_one({'stripe_subscription_id': sub_id}, {'$set': {'renewal_reminder_sent_for': reminder_key}})
     await db.subscriptions.update_one(
         {'stripe_subscription_id': sub_id},
         {'$set': {

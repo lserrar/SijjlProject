@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from utils.email_service import send_email, get_base_template
 
 logger = logging.getLogger(__name__)
+_RUNNING = set()  # keep references so campaign tasks are not garbage-collected
 
 SITE_URL = 'https://sijillproject.com'
 APP_URL = 'https://app.sijillproject.com'
@@ -86,7 +87,9 @@ async def start_campaign(db, *, kind: str, pref_key: str, subject: str, html_bod
         'created_by': created_by, 'created_at': datetime.now(timezone.utc).isoformat(), **meta,
     }
     await db.email_campaigns.insert_one(dict(doc))
-    asyncio.create_task(_run_campaign(db, doc['id'], users, subject, html_body))
+    task = asyncio.create_task(_run_campaign(db, doc['id'], users, subject, html_body))
+    _RUNNING.add(task)
+    task.add_done_callback(_RUNNING.discard)
     return doc
 
 
@@ -95,10 +98,11 @@ async def _user_wants(db, user_id: str, pref_key: str) -> bool:
     return p.get(pref_key, PREF_DEFAULTS[pref_key])
 
 
-async def send_renewal_reminder(db, sub: dict, renew_at: datetime, amount: float):
+async def send_renewal_reminder(db, sub: dict, renew_at: datetime, amount: float) -> bool:
+    """Returns True when nothing needs retrying (sent, or user opted out)."""
     user = await db.users.find_one({'user_id': sub.get('user_id')}, {'_id': 0, 'email': 1, 'name': 1})
     if not user or not await _user_wants(db, sub['user_id'], 'subscription_reminder'):
-        return
+        return True
     body = text_to_html(
         f"Bonjour {user.get('name') or ''},\n\n"
         f"Votre abonnement annuel Sijill sera renouvelé automatiquement le {renew_at.strftime('%d/%m/%Y')} "
@@ -106,7 +110,8 @@ async def send_renewal_reminder(db, sub: dict, renew_at: datetime, amount: float
         "Aucune action n'est nécessaire si vous souhaitez continuer. Vous pouvez gérer votre abonnement depuis votre espace."
     )
     html_body = render_email("Votre abonnement sera bientôt renouvelé", body, 'Mon compte', f"{SITE_URL}/mon-compte")
-    await asyncio.to_thread(send_email, user['email'], user.get('name') or '', "Rappel : renouvellement de votre abonnement Sijill", html_body)
+    res = await asyncio.to_thread(send_email, user['email'], user.get('name') or '', "Rappel : renouvellement de votre abonnement Sijill", html_body)
+    return bool(res.get('success'))
 
 
 async def send_payment_failed(db, sub: dict):

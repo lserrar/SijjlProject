@@ -4949,6 +4949,8 @@ async def seed_data():
         logger.warning(f"Migration v15d failed: {e}", exc_info=True)
     # ─── End Migration v15d ────────────────────────────────────────────────
 
+    await db.email_campaigns.update_many({'status': 'sending'}, {'$set': {'status': 'interrupted'}})
+
     # ─── Migration v15e — Statut Excel (Lancement + Vision cible) ──────────
     # Aligne la base sur le fichier Excel Sijill_Catalogue_Lancement_Mai2026.
     # Réutilise le mécanisme existant `coming_soon` + `available_date` et
@@ -6733,7 +6735,7 @@ async def admin_send_campaign(body: CampaignRequest, request: Request):
     if body.test:
         res = await asyncio.to_thread(smtp_send_email, admin['email'], admin.get('name') or '', f"[TEST] {body.subject}", html_body)
         if not res.get('success'):
-            raise HTTPException(502, f"Échec de l'envoi : {res.get('error')}")
+            raise HTTPException(400, f"Échec de l'envoi : {res.get('error')}")
         return {'test': True, 'sent_to': admin['email']}
     return await notifications.start_campaign(
         db, kind='promotion', pref_key='promotions', subject=body.subject, html_body=html_body, meta={}, created_by=admin['email'])
