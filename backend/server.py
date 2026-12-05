@@ -1386,6 +1386,56 @@ async def logout():
     return {'message': 'Déconnexion réussie'}
 
 
+class ProfileUpdateRequest(BaseModel):
+    first_name: str
+    last_name: str = ''
+    email: Optional[EmailStr] = None
+    current_password: Optional[str] = None
+
+
+@api_router.put("/user/profile")
+async def update_profile(body: ProfileUpdateRequest, request: Request):
+    user = await get_current_user(request)
+    if not user:
+        raise HTTPException(401, "Authentification requise")
+    first, last = body.first_name.strip(), body.last_name.strip()
+    if not first:
+        raise HTTPException(400, "Le prénom est requis")
+    update = {'first_name': first, 'last_name': last, 'name': f"{first} {last}".strip()}
+    new_email = (body.email or '').lower().strip()
+    if new_email and new_email != (user.get('email') or '').lower():
+        if not user.get('password_hash'):
+            raise HTTPException(400, "Votre compte est lié à Google ou Apple : l'email ne peut pas être modifié ici.")
+        if not body.current_password or hash_password(body.current_password) != user['password_hash']:
+            raise HTTPException(400, "Mot de passe actuel incorrect")
+        if await db.users.find_one({'email': new_email}, {'_id': 1}):
+            raise HTTPException(400, "Cet email est déjà utilisé")
+        update['email'] = new_email
+    await db.users.update_one({'user_id': user['user_id']}, {'$set': update})
+    updated = await db.users.find_one({'user_id': user['user_id']}, {'_id': 0, 'password_hash': 0})
+    return updated
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+
+@api_router.post("/auth/change-password")
+async def change_password(body: ChangePasswordRequest, request: Request):
+    user = await get_current_user(request)
+    if not user:
+        raise HTTPException(401, "Authentification requise")
+    if not user.get('password_hash'):
+        raise HTTPException(400, "Votre compte est lié à Google ou Apple : utilisez « Mot de passe oublié » pour définir un mot de passe.")
+    if hash_password(body.current_password) != user['password_hash']:
+        raise HTTPException(400, "Mot de passe actuel incorrect")
+    if len(body.new_password) < 8:
+        raise HTTPException(400, "Le nouveau mot de passe doit contenir au moins 8 caractères")
+    await db.users.update_one({'user_id': user['user_id']}, {'$set': {'password_hash': hash_password(body.new_password)}})
+    return {'message': 'Mot de passe modifié'}
+
+
 # ─── Pre-Registration Routes ────────────────────────────────────────────────
 
 class PreRegistrationRequest(BaseModel):
@@ -12152,6 +12202,8 @@ async def delete_user_account(request: Request):
         raise HTTPException(401, "Authentification requise")
     
     user_id = user['user_id']
+    if await db.subscriptions.find_one({'user_id': user_id, 'status': {'$in': ['active', 'trialing', 'past_due']}, 'cancel_at_period_end': {'$ne': True}}, {'_id': 1}):
+        raise HTTPException(400, "Votre abonnement est en cours : résiliez-le avant de supprimer votre compte.")
     
     # Delete user data from various collections
     await db.user_favorites.delete_many({'user_id': user_id})
@@ -12955,6 +13007,28 @@ async def subscription_cancel(request: Request):
         raise HTTPException(500, f"Erreur Stripe: {str(exc)}")
 
 
+@api_router.post("/subscription/portal")
+async def subscription_portal(request: Request):
+    """Stripe customer portal: invoices download + card update."""
+    user = await get_current_user(request)
+    if not user:
+        raise HTTPException(401, "Authentification requise")
+    customer_id = user.get('stripe_customer_id')
+    if not customer_id:
+        raise HTTPException(404, "Aucune facture pour le moment")
+    body = await request.json()
+    return_url = body.get('return_url') or ''
+    if not return_url.startswith('http'):
+        raise HTTPException(400, "return_url requis")
+    try:
+        session = stripe_sdk.billing_portal.Session.create(
+            api_key=STRIPE_API_KEY, customer=customer_id, return_url=return_url)
+    except stripe_sdk.error.StripeError as e:
+        logger.error(f"subscription_portal Stripe error: {e}")
+        raise HTTPException(502, "Espace factures indisponible pour le moment")
+    return {'url': session.url}
+
+
 @api_router.get("/subscription/status")
 async def subscription_status(request: Request):
     """Return the user's current Stripe subscription state (commitment progress)."""
@@ -13554,6 +13628,7 @@ Allow: /
 Disallow: /connexion
 Disallow: /inscription
 Disallow: /payment/
+Disallow: /mon-compte
 Disallow: /api/
 
 Sitemap: https://sijillproject.com/sitemap.xml
@@ -13738,6 +13813,7 @@ PRIVATE_SPA_ROUTES = {
     "admin",
     "cadeau",           # /cadeau, /cadeau/confirmation, /cadeau/recu
     "ressource",        # /ressource/:type/:resourceId (ResourceViewer)
+    "mon-compte",       # /mon-compte (account area)
     "payment",          # /payment/success, /payment/cancel (Stripe return pages)
 }
 

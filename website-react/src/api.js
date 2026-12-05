@@ -19,6 +19,26 @@ export async function apiFetch(path, options = {}) {
   return res.json();
 }
 
+function formatApiErrorDetail(detail) {
+  if (detail == null) return 'Une erreur est survenue. Réessayez.';
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) return detail.map(e => (e && typeof e.msg === 'string' ? e.msg : JSON.stringify(e))).join(' ');
+  if (typeof detail.message === 'string') return detail.message;
+  if (typeof detail.msg === 'string') return detail.msg;
+  return String(detail);
+}
+
+// Like apiFetch but surfaces the backend's French error message.
+export async function accountFetch(path, method = 'GET', body) {
+  const token = localStorage.getItem('sijill_token');
+  const headers = { Authorization: `Bearer ${token}` };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const res = await fetch(`${API_BASE}${path}`, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(formatApiErrorDetail(data.detail));
+  return data;
+}
+
 export async function getCursus() {
   return apiFetch('/cursus');
 }
@@ -80,11 +100,11 @@ export async function login(email, password) {
   return res.json();
 }
 
-export async function register(name, email, password) {
+export async function register(name, email, password, referral_code) {
   const res = await fetch(`${API_BASE}/auth/register`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, email, password }),
+    body: JSON.stringify({ name, email, password, ...(referral_code ? { referral_code } : {}) }),
   });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));

@@ -7,6 +7,8 @@
   --text-muted: #8A8478;
   --text-dim: #555049;
   --accent: #04D182;
+  --bg-primary: var(--bg);
+  --brand-secondary: var(--accent);
   --font-display: 'Cinzel', serif;
   --font-body: 'EB Garamond', serif;
 }
@@ -3432,3 +3434,45 @@ p, li {
     padding: 36px 24px;
   }
 }
+
+/* ─── Mon compte ─────────────────────────────────────────── */
+.user-account-link { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; transition: opacity .2s; }
+.user-account-link:hover { opacity: .8; }
+.auth-referral { font-size: 14px; color: var(--brand-secondary, #04D182); text-align: center; padding: 8px; border: 1px solid var(--border); }
+.account-page { min-height: 100vh; background: var(--bg-primary); padding: 120px 24px 80px; }
+.account-inner { max-width: 760px; margin: 0 auto; }
+.account-eyebrow { font-family: var(--font-display); font-size: 11px; letter-spacing: 3px; text-transform: uppercase; color: var(--text-muted); }
+.account-title { font-family: var(--font-display); font-size: clamp(32px, 5vw, 48px); margin: 12px 0 6px; }
+.account-intro { color: var(--text-muted); margin-bottom: 40px; }
+.account-card { background: var(--bg-card); border: 1px solid var(--border); padding: 32px; margin-bottom: 24px; animation: accountIn .4s ease both; }
+.account-card:nth-child(n) { animation-delay: calc(var(--i, 0) * 60ms); }
+@keyframes accountIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.account-card-title { font-family: var(--font-display); font-size: 18px; letter-spacing: 1px; margin-bottom: 20px; }
+.account-sub { font-family: var(--font-display); font-size: 14px; letter-spacing: 1px; margin-bottom: 8px; }
+.account-form { display: flex; flex-direction: column; gap: 16px; }
+.account-form label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--text-muted); flex: 1; }
+.account-form .btn-accent { align-self: flex-start; }
+.account-row { display: flex; gap: 16px; }
+@media (max-width: 600px) { .account-row { flex-direction: column; } .account-card { padding: 22px; } }
+.account-muted { color: var(--text-muted); line-height: 1.6; margin-bottom: 16px; }
+.account-small { font-size: 13px; margin-top: 10px; }
+.account-dl { display: grid; grid-template-columns: 180px 1fr; gap: 10px 16px; margin-bottom: 24px; }
+.account-dl dt { color: var(--text-muted); font-size: 14px; }
+.account-dl dd { margin: 0; }
+@media (max-width: 600px) { .account-dl { grid-template-columns: 1fr; } .account-dl dd { margin-bottom: 8px; } }
+.account-actions { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.account-ml { margin-left: 12px; }
+.account-feedback { font-size: 14px; padding: 10px 12px; margin-top: 12px; border-left: 3px solid; }
+.account-feedback.ok { border-color: #04D182; color: #04D182; background: rgba(4, 209, 130, .06); }
+.account-feedback.err { border-color: #E74C3C; color: #E74C3C; background: rgba(231, 76, 60, .06); }
+.account-link-danger { background: none; border: none; color: #E74C3C; font-size: 14px; text-decoration: underline; padding: 0; transition: opacity .2s; }
+.account-link-danger:hover { opacity: .75; }
+.account-btn-danger { background: #E74C3C; color: #fff; border: none; padding: 12px 22px; font-family: var(--font-display); font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; transition: opacity .2s; }
+.account-btn-danger:disabled { opacity: .4; cursor: not-allowed; }
+.account-confirm { border: 1px solid var(--border); padding: 18px; margin-top: 12px; display: flex; flex-direction: column; gap: 12px; }
+.account-share-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+@media (max-width: 600px) { .account-share-grid { grid-template-columns: 1fr; } }
+.account-code { font-family: var(--font-display); font-size: 20px; letter-spacing: 2px; margin-bottom: 14px; color: var(--text); }
+.account-prefs { list-style: none; padding: 0; margin: 0 0 8px; display: flex; flex-direction: column; gap: 12px; }
+.account-toggle { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+.account-toggle input { width: 18px; height: 18px; accent-color: #04D182; }
