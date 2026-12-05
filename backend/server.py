@@ -666,12 +666,12 @@ async def require_subscriber(request: Request) -> dict:
     trial = user.get('trial')
     if trial and trial.get('expires_at'):
         exp = as_aware_dt(trial['expires_at'])
-        if exp > now:
+        if exp and exp > now:
             return user
     sub = user.get('subscription')
     if sub and sub.get('expires_at'):
         exp = as_aware_dt(sub['expires_at'])
-        if exp > now:
+        if exp and exp > now:
             return user
     raise HTTPException(403, {"error": "subscription_required", "reason": "no_access"})
 
@@ -2249,7 +2249,7 @@ async def get_audio_transcript(audio_id: str, request: Request):
                 v = user.get(fld)
                 if v and v.get('expires_at'):
                     exp = as_aware_dt(v['expires_at'])
-                    if exp > now:
+                    if exp and exp > now:
                         is_subscriber = True
                         break
     if not is_subscriber:
@@ -7745,7 +7745,7 @@ async def list_audio_resources(request: Request):
                     v = user.get(fld)
                     if v and v.get('expires_at'):
                         exp = as_aware_dt(v['expires_at'])
-                        if exp > now:
+                        if exp and exp > now:
                             is_subscriber = True
                             break
         if not is_subscriber:
@@ -9921,7 +9921,7 @@ async def list_bibliographies(request: Request, cursus_id: str = None, course_id
                 v = user.get(fld)
                 if v and v.get('expires_at'):
                     exp = as_aware_dt(v['expires_at'])
-                    if exp > now:
+                    if exp and exp > now:
                         is_subscriber = True
                         break
     
@@ -12315,10 +12315,13 @@ async def admin_panel_legal():
 def as_aware_dt(value):
     """Mongo returns naive UTC datetimes; ISO strings may or may not carry an offset."""
     if isinstance(value, str):
-        value = datetime.fromisoformat(value.replace('Z', '+00:00'))
-    if isinstance(value, datetime) and value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    return value
+        try:
+            value = datetime.fromisoformat(value.replace('Z', '+00:00'))
+        except ValueError:
+            return None
+    if not isinstance(value, datetime):
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
 async def check_user_access(user_id: str, content_type: str = None, content_id: str = None) -> dict:
@@ -12337,14 +12340,14 @@ async def check_user_access(user_id: str, content_type: str = None, content_id: 
     trial = user.get('trial')
     if trial and trial.get('expires_at'):
         expires_at = as_aware_dt(trial['expires_at'])
-        if expires_at > now:
+        if expires_at and expires_at > now:
             return {'has_access': True, 'reason': 'free_trial', 'expires_at': expires_at.isoformat()}
     
     # Check active subscription
     subscription = user.get('subscription')
     if subscription and subscription.get('expires_at'):
         expires_at = as_aware_dt(subscription['expires_at'])
-        if expires_at > now:
+        if expires_at and expires_at > now:
             return {'has_access': True, 'reason': 'active_subscription', 'expires_at': expires_at.isoformat()}
     
     # Check specific content purchases
@@ -12496,7 +12499,7 @@ async def create_checkout_session(body: CheckoutRequest, request: Request):
             valid = True
             if promo.get('expires_at'):
                 expires = as_aware_dt(promo['expires_at'])
-                if expires < datetime.now(timezone.utc):
+                if expires and expires < datetime.now(timezone.utc):
                     valid = False
             if promo.get('max_uses') and promo.get('uses_count', 0) >= promo['max_uses']:
                 valid = False

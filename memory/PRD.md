@@ -24,6 +24,10 @@
 - Catalogue : « Lancement — 14 décembre 2026 », total = nb de cours distincts (= stat accueil, dynamique). drop_past_date_label masque les dates de disponibilité passées (/catalogue, /courses, /courses/{id}) ; v15p retire aussi « (mois 2026) » passés des descriptions.
 - Orthographes canoniques (code + migration v15p à chaque démarrage) : Cédric Molino-Machetto, Yannis Mahil, Grégory Vandamme, Meyssa Ben Saâd, Ibn Khaldūn (bibliographies non modifiées). Tests iteration_43/44.
 
+## Correctif abonnés (déc. 2026)
+- Bug : après abonnement Stripe, /intervenants vide et « Cours introuvable » (HTTP 500 : comparaison datetime naïve Mongo vs aware). Corrigé via as_aware_dt() dans check_user_access, require_subscriber et toutes les comparaisons d'expiration. Tests iteration_45 + scan 245 routes GET sans 5xx (backend/tests/scan_subscriber_5xx.py).
+- v15p désormais ONE-SHOT (runtime_flags.migration_v15p_applied) : l'admin reste seul maître des noms/textes.
+
 ## Problème original
 Plateforme e-learning d'études islamiques "Sijill Project" avec :
 - **Site principal** : `sijillproject.com` (React/Vite)

@@ -1,0 +1,35 @@
+{
+  "summary": "Fix verified: Stripe subscribers no longer get HTTP 500 errors. I reproduced the customer case in preview with a TEST_ user subscribed through utils.stripe_subscriptions._on_subscription_upserted, which stores a naive Mongo datetime. Tested expires_at as a naive datetime, as an ISO string with an offset and as one without, plus trial.expires_at as a naive datetime: all 13 listed endpoints return 200 and /api/user/access returns has_access true. Expired subscriber (naive datetime in the past): no 5xx and has_access false. /api/courses/{id}/resources returns 403 subscription_required for the expired user, which matches a never-subscribed user, so this is the intended premium lock. The full GET scan (scan_subscriber_5xx.py, 245 paths) with the Stripe subscriber token found 0 5xx. Website (public URL /api/site/) logged in as the subscriber and as admin: /intervenants shows 18 scholar cards; /cours/cours-al-kindi shows the course, not 'Cours introuvable'; /intervenant/sch-sebti has 5 course links; clicking a /catalogue card opens the course page; no 5xx network responses. Admin edits are no longer overridden: I renamed sch-molino to 'Cédric Molino-Machetto TEST' and sch-mahil to 'Dr. Yannis Mahil TEST' with PUT /api/admin/scholars. The sch-mahil name is a stronger check, because v15p would strip the 'Dr.'. Both names were unchanged 50s after a backend restart. The runtime_flags migration_v15p_applied flag still has its original 'at' value, so the migration did not run again. Names restored afterwards. GET /api/admin/scholars and the /api/admin-panel/scholars UI show Cédric Molino-Machetto, Yannis Mahil, Grégory Vandamme and Meyssa Ben Saâd.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "as_aware_dt (server.py ~12315)", "issue": "datetime.fromisoformat on a malformed string raises ValueError, which would cause a 500 again. Suggest try/except that returns None, and make callers handle None, since trial/subscription callers compare it directly with now."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Admin panel Professeurs list", "issue": "Broken photo for Camille Grandpierre. The CONTENUS column shows 0 for every scholar, including Meryem Sebti who has 5 courses.", "selector": "/api/admin-panel/scholars", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/intervenants and admin scholars", "issues": ["'Dr. Nariman Aavani' is the only scholar shown with the 'Dr.' prefix, out of step with the other names. Edit it in admin if wanted."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter45_subscriber_access.py", "/app/backend/tests/iter45_seed_subscriber.py", "/app/backend/tests/scan_subscriber_5xx.py", "/app/test_reports/pytest/iter45.xml"],
+  "action_items": [
+    "Optional: make as_aware_dt tolerant of malformed strings",
+    "Optional: check the admin scholars CONTENUS count and Camille Grandpierre's photo"
+  ],
+  "critical_code_review_comments": [
+    "The admin PUT /admin/scholars permanently sets seed_locked and photo_manual. This is intended, but a test rename leaves the locks on. I unset them by hand on sch-molino and sch-mahil when restoring.",
+    "Several older inline tz-normalisation blocks (promo ~13353, trial reminders ~13628, parse_date ~11142) duplicate as_aware_dt. Consider reusing the helper."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter45_subscriber_access.py", "/app/backend/tests/iter45_seed_subscriber.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "TEST_ users (test_sub_*@example.com, test_ui_sub45@example.com, test_nosub_*) and their sub_TEST_* subscriptions were created and then deleted (0 left). sch-molino and sch-mahil names were restored and their seed_locked/photo_manual flags unset.",
+  "test_credentials": "Admin loubna.serrar@gmail.com / Admin123!",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: pytest /app/backend/tests/test_iter45_subscriber_access.py (localhost:8001, creates and cleans up its own TEST_ user, writes /tmp/subtok). iter45_seed_subscriber.py <user_id> <stripe|naive|iso_offset|iso_nooffset|trial_naive|expired_naive|cleanup> sets the access state. The website reads localStorage sijill_token; the admin panel reads localStorage adminToken. I did not touch production: user loubniz@hotmail.com's case was reproduced only with TEST_ data in preview.",
+  "rca of the issue": "Root cause: the Stripe webhook stores users.subscription.expires_at as a datetime, and Mongo returns it without a timezone. Comparing it with datetime.now(timezone.utc) raised a TypeError, giving a 500 on course and resource endpoints, which the site showed as an empty /intervenants page and 'Cours introuvable'. Admins skip the access check, so only subscribers were affected. Fixed with as_aware_dt and verified across all storage variants."
+}
