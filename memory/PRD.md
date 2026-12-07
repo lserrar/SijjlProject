@@ -28,6 +28,11 @@
 - Bug : après abonnement Stripe, /intervenants vide et « Cours introuvable » (HTTP 500 : comparaison datetime naïve Mongo vs aware). Corrigé via as_aware_dt() dans check_user_access, require_subscriber et toutes les comparaisons d'expiration. Tests iteration_45 + scan 245 routes GET sans 5xx (backend/tests/scan_subscriber_5xx.py).
 - v15p désormais ONE-SHOT (runtime_flags.migration_v15p_applied) : l'admin reste seul maître des noms/textes.
 
+## Admin maître des cours (déc. 2026)
+- admin_update_fields : available_date / scholar_id / youtube_url / thumbnail / published_at effaçables (null ou "") sur cours, modules, épisodes. Choisir un professeur met aussi à jour scholar_name (« A · B »).
+- Migrations de démarrage (v4 step 4, v9, v15e + obsolètes) ignorent les cours seed_locked/status_locked (= modifiés dans l'admin).
+- Modale arborescence : cases « Afficher dans la page Catalogue » (is_launch_catalog) et « Intervenant à recruter » ; résumé/description effaçables. Tests iteration_46/47.
+
 ## Problème original
 Plateforme e-learning d'études islamiques "Sijill Project" avec :
 - **Site principal** : `sijillproject.com` (React/Vite)

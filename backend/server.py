@@ -6752,6 +6752,8 @@ async def admin_update_course(course_id: str, body: CourseUpdate, request: Reque
                 update['finalized_at'] = datetime.now(timezone.utc).isoformat()
     if not update:
         raise HTTPException(400, "Aucune mise à jour fournie")
+    if 'scholar_id' in update and update['scholar_id'] is None and 'scholar_name' not in update:
+        update['scholar_name'] = ''
     if update.get('scholar_id') and 'scholar_name' not in update:
         ids = [update['scholar_id']] + [i for i in (update.get('co_scholar_ids') or []) if i != update['scholar_id']]
         names = {sc['id']: sc.get('name') async for sc in db.scholars.find({'id': {'$in': ids}}, {'_id': 0, 'id': 1, 'name': 1})}

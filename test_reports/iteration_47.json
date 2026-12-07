@@ -1,0 +1,29 @@
+{
+  "summary": "Retest of iteration_46. All fixes pass. Customer case done in the admin tree modal UI. Starting state was date 'TEST_juin 2027', is_launch_catalog=false, status preparing. In the modal I cleared the date, picked Aysu Saban as main professor and Sajjad H. Rizvi as co-intervenant, ticked modal-course-launch, set status to Finalisé and saved. DB after save: available_date=null, is_launch_catalog=true, scholar_id=sch-saban, co_scholar_ids=[sch-rizvi], scholar_name='Aysu Saban · Sajjad H. Rizvi', coming_soon=false. After two `supervisorctl restart backend` runs (28s wait each), every value stayed the same. Before/after snapshot of all 35 courses: only the intended scholar_id change differs, and the launch count stays at 21. The course is in GET /api/catalogue, which returns the joined name and available_date=null. The rendered site catalogue shows the card with 'Aysu Saban · Sajjad H. Rizvi', no BIENTÔT badge and no 'date à fixer'. It also shows on /api/site/intervenant/sch-saban and on /api/site/intervenant/sch-rizvi (the co-intervenant). PUT /api/admin/modules/{id} with available_date 'janvier 2027' sets the date, and null clears it. Clearing 'Description courte' in the tree modal stores summary=''. Regression: with seed_locked/status_locked removed for one restart, cours-andalus got its startup values back (is_launch_catalog false->true from v4, order 2->3 from v15e), and cours-post-avicennisme got v9/v15e values (is_launch_catalog=false, 'date à fixer'). So migrations still apply to courses that were not edited in admin. Both docs were then restored exactly from backup. New pytest file (5 tests) plus the iter46 suite (14 tests): 19/19 pass.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/admin/courses/{id}", "issue": "scholar_name is only synced when scholar_id is truthy. Clearing the professor (the tree modal sends scholar_id:null when no professor is selected) leaves the old scholar_name in the DB. Changing only co_scholar_ids without sending scholar_id does not resync the name either (the tree modal always sends both, so this does not show in the UI)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter47_admin_clear_scholar_sync.py", "/app/backend/tests/test_iter46_admin_clear_dates.py", "/app/test_reports/pytest/iter47.xml"],
+  "action_items": [
+    "Optional: in admin_update_course, when 'scholar_id' is in the update and is None, also clear scholar_name (or set it to ''). Also resync when only co_scholar_ids is sent, using the stored scholar_id."
+  ],
+  "critical_code_review_comments": [
+    "The seed_locked guards in v4 step 4 (3791/3796), v9 (4032) and the v15e obsolete loop (5085) are correct and verified at runtime in both directions (locked courses are kept, unlocked ones are still migrated).",
+    "On a fresh database or in prod, if cours-post-avicennisme is not yet seed_locked, v15e applies is_launch_catalog=false and 'date à fixer' and then locks the course. The admin edit then wins on later restarts. Expected behaviour, but the admin must save the course once in prod after deploy.",
+    "server.py is still 14k+ lines and runs startup migrations without version gating."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter47_admin_clear_scholar_sync.py"],
+  "success_rate": {"backend": "100% (19/19 pytest + restart persistence x2 + regression)", "frontend": "100% (tree modal save/reopen, summary clear, site catalogue card, both intervenant pages)"},
+  "seed_data_creation": "TEST_c_* course and TEST_module were created and deleted by the fixtures (0 left). cours-andalus and cours-post-avicennisme were unlocked for one restart to run the regression check, then restored from a full-document backup. cours-post-avicennisme was put back to E1's state (scholar sch-sebti / Meryem Sebti, no co-intervenant, is_launch_catalog=true, available_date=null, summary unset, seed_locked and status_locked true).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "The public URL is EXPO_PUBLIC_BACKEND_URL in frontend/.env; export it before running pytest (iter46 file needs it). The admin UI login is at /api/admin-panel/login (#email/#password). Finalising a course opens a confirm() announce dialog, so register an async dialog handler that dismisses it. The site pages (/api/site/catalogue, /api/site/intervenant/<id>) are rendered client-side, so use the browser rather than curl. Helpers: /tmp/snap.py (course snapshot), /tmp/reg.py (unlock/restore regression)."
+}
