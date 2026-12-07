@@ -95,6 +95,12 @@
             <option value="preparing">En préparation — visible avec « Bientôt disponible »</option>
             <option value="final">Finalisé — accessible aux abonnés</option>
         </select>
+        <label style="display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:0;font-size:13px;color:var(--text-secondary);cursor:pointer;">
+            <input type="checkbox" id="m_course_launch" data-testid="modal-course-launch" style="width:auto;"> Afficher dans la page Catalogue du site
+        </label>
+        <label style="display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:0;font-size:13px;color:var(--text-secondary);cursor:pointer;">
+            <input type="checkbox" id="m_course_recruiting" data-testid="modal-course-recruiting" style="width:auto;"> Intervenant à recruter (carte grisée)
+        </label>
         <label>Titre</label>
         <input type="text" id="m_course_title" data-testid="modal-course-title">
         <label>Description courte</label>
@@ -106,7 +112,7 @@
         <label>Date de disponibilité affichée sur le catalogue
             <span style="font-weight:400;color:var(--text-muted);font-size:11px;">(ex. « mai 2026 », « juillet 2026 ». Utilisée si aucun épisode n'a de date individuelle.)</span>
         </label>
-        <input type="text" id="m_course_available_date" placeholder="mai 2026" data-testid="modal-course-available_date">
+        <input type="text" id="m_course_available_date" placeholder="laisser vide = aucune date" data-testid="modal-course-available_date">
         <label>Professeur principal
             <span style="font-weight:400;color:var(--text-muted);font-size:11px;">(affiché sur la carte du catalogue. Pour ajouter un co-intervenant, sélectionne-le ci-dessous.)</span>
         </label>
@@ -270,6 +276,8 @@ function editCourse(c) {
     document.getElementById('m_course_id').value = c.id;
     document.getElementById('m_course_title').value = c.title || '';
     document.getElementById('m_course_status').value = courseStatus(c);
+    document.getElementById('m_course_launch').checked = !!c.is_launch_catalog;
+    document.getElementById('m_course_recruiting').checked = !!c.recruiting;
     document.getElementById('m_course_summary').value = c.summary || '';
     document.getElementById('m_course_description').value = c.description || '';
     document.getElementById('m_course_r2_prefix').value = '';
@@ -315,6 +323,8 @@ async function saveCourse() {
     body.scholar_id = mainSid || null;
     body.co_scholar_ids = Array.from(document.getElementById('m_course_co_scholar_ids').selectedOptions).map(o => o.value);
     body.status = document.getElementById('m_course_status').value;
+    body.is_launch_catalog = document.getElementById('m_course_launch').checked;
+    body.recruiting = document.getElementById('m_course_recruiting').checked;
     const prev = treeData.courses.find(c => c.id === id);
     const becameFinal = body.status === 'final' && prev && courseStatus(prev) !== 'final';
     try {

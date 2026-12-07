@@ -883,6 +883,18 @@ class CourseUpdate(BaseModel):
     r2_prefix: Optional[str] = None
     co_scholar_ids: Optional[List[str]] = None  # co-intervenants — IDs of additional scholars displayed after the primary on catalogue cards
     status: Optional[str] = None  # 'draft' | 'preparing' | 'final' (admin editorial status)
+    recruiting: Optional[bool] = None
+
+# Fields the admin can explicitly clear by sending null / "" (e.g. remove a stale "mai 2026").
+ADMIN_CLEARABLE_FIELDS = {'available_date', 'scholar_id', 'youtube_url', 'thumbnail', 'published_at'}
+
+
+def admin_update_fields(body: BaseModel) -> dict:
+    raw = body.model_dump(exclude_unset=True)
+    update = {k: v for k, v in raw.items() if v is not None and not (k in ADMIN_CLEARABLE_FIELDS and v == '')}
+    update.update({k: None for k, v in raw.items() if k in ADMIN_CLEARABLE_FIELDS and v in (None, '')})
+    return update
+
 
 COURSE_STATUS_FIELDS = {
     'draft': {'is_active': False, 'coming_soon': True},
@@ -5043,12 +5055,12 @@ async def seed_data():
                 'available_date': avail_date,
                 'recruiting': recruiting,
             }
-            existing = await db.courses.find_one({'id': cid}, {'_id': 0, 'id': 1, 'status_locked': 1})
+            existing = await db.courses.find_one({'id': cid}, {'_id': 0, 'id': 1, 'status_locked': 1, 'seed_locked': 1})
             if existing:
                 # Update ONLY structural status. Never touch admin-owned content
                 # (title / summary / description / scholar_name). Admin-set status wins.
-                if existing.get('status_locked'):
-                    structural = {k: v for k, v in structural.items() if k not in ('is_active', 'coming_soon')}
+                if existing.get('seed_locked') or existing.get('status_locked'):
+                    continue  # edited in the admin panel → admin is the source of truth
                 await db.courses.update_one({'id': cid}, {'$set': structural})
                 applied_v15e += 1
             else:
@@ -6435,7 +6447,7 @@ async def admin_create_audio(body: AudioCreate, request: Request):
 @api_router.put("/admin/audios/{audio_id}")
 async def admin_update_audio(audio_id: str, body: AudioUpdate, request: Request):
     await require_admin(request)
-    update = {k: v for k, v in body.model_dump().items() if v is not None}
+    update = admin_update_fields(body)
     if not update:
         raise HTTPException(400, "Aucune mise à jour fournie")
     result = await db.audios.update_one({'id': audio_id}, {'$set': update})
@@ -6726,7 +6738,7 @@ async def admin_create_course(body: CourseCreate, request: Request):
 @api_router.put("/admin/courses/{course_id}")
 async def admin_update_course(course_id: str, body: CourseUpdate, request: Request):
     await require_admin(request)
-    update = {k: v for k, v in body.model_dump().items() if v is not None}
+    update = admin_update_fields(body)
     status = update.pop('status', None)
     if status:
         if status not in COURSE_STATUS_FIELDS:
@@ -11781,7 +11793,7 @@ async def admin_create_module(body: ModuleCreate, request: Request):
 @api_router.put("/admin/modules/{module_id}")
 async def admin_update_module(module_id: str, body: ModuleUpdate, request: Request):
     await require_admin(request)
-    update = {k: v for k, v in body.model_dump().items() if v is not None}
+    update = admin_update_fields(body)
     if update:
         update['updated_at'] = datetime.now(timezone.utc).isoformat()
         result = await db.modules.update_one({'id': module_id}, {'$set': update})
