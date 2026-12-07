@@ -311,8 +311,8 @@ async function saveCourse() {
     const id = document.getElementById('m_course_id').value;
     const body = {};
     const t = document.getElementById('m_course_title').value.trim(); if (t) body.title = t;
-    const s = document.getElementById('m_course_summary').value.trim(); if (s) body.summary = s;
-    const d = document.getElementById('m_course_description').value.trim(); if (d) body.description = d;
+    body.summary = document.getElementById('m_course_summary').value.trim();
+    body.description = document.getElementById('m_course_description').value.trim();
     const r2 = document.getElementById('m_course_r2_prefix').value.trim(); if (r2) body.r2_prefix = r2;
     // Date de disponibilité affichée sur le catalogue.
     // On envoie toujours la valeur (même vide) → permet d'effacer la date côté DB en laissant blanc.

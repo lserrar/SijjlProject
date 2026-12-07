@@ -757,6 +757,7 @@ class ModuleUpdate(BaseModel):
     order: Optional[int] = None
     episode_count: Optional[int] = None
     is_active: Optional[bool] = None
+    available_date: Optional[str] = None
 
 # ─── Bulk Action Models ──────────────────────────────────────────────────────
 
@@ -3787,12 +3788,12 @@ async def seed_data():
     }
     # Mark IN-launch courses
     in_launch = await db.courses.update_many(
-        {'id': {'$in': list(launch_course_ids)}},
+        {'id': {'$in': list(launch_course_ids)}, 'seed_locked': {'$ne': True}},
         {'$set': {'is_launch_catalog': True}}
     )
     # Mark NOT-in-launch courses  
     not_in_launch = await db.courses.update_many(
-        {'id': {'$nin': list(launch_course_ids)}, 'is_launch_catalog': {'$ne': False}},
+        {'id': {'$nin': list(launch_course_ids)}, 'is_launch_catalog': {'$ne': False}, 'seed_locked': {'$ne': True}},
         {'$set': {'is_launch_catalog': False}}
     )
     logger.info(f"Migration v4: launch_catalog set on {in_launch.modified_count} (in) / {not_in_launch.modified_count} (out)")
@@ -4028,7 +4029,7 @@ async def seed_data():
     # Source: user-provided Sijill_Catalogue_Lancement_Mai2026_Emergent.xlsx (v2)
     # 1) Remove cours-post-avicennisme from launch catalogue (per user message)
     await db.courses.update_one(
-        {'id': 'cours-post-avicennisme'},
+        {'id': 'cours-post-avicennisme', 'seed_locked': {'$ne': True}},
         {'$set': {'is_launch_catalog': False}}
     )
     logger.info("Migration v9: cours-post-avicennisme removed from launch catalogue")
@@ -5081,7 +5082,7 @@ async def seed_data():
         # plus dans le catalogue cible mais qui pourraient encore traîner.
         for obsolete_id in ('cours-sciences', 'cours-inclassables', 'cours-falsafa-persan', 'cours-falsafa-grands'):
             await db.courses.update_one(
-                {'id': obsolete_id},
+                {'id': obsolete_id, 'seed_locked': {'$ne': True}},
                 {'$set': {'is_launch_catalog': False, 'is_active': False, 'coming_soon': False}}
             )
 
@@ -6751,6 +6752,11 @@ async def admin_update_course(course_id: str, body: CourseUpdate, request: Reque
                 update['finalized_at'] = datetime.now(timezone.utc).isoformat()
     if not update:
         raise HTTPException(400, "Aucune mise à jour fournie")
+    if update.get('scholar_id') and 'scholar_name' not in update:
+        ids = [update['scholar_id']] + [i for i in (update.get('co_scholar_ids') or []) if i != update['scholar_id']]
+        names = {sc['id']: sc.get('name') async for sc in db.scholars.find({'id': {'$in': ids}}, {'_id': 0, 'id': 1, 'name': 1})}
+        if names.get(update['scholar_id']):
+            update['scholar_name'] = ' · '.join(names[i] for i in ids if names.get(i))
     # Lock against on-startup seed overwrites (description / summary / scholar_name etc).
     update['seed_locked'] = True
     result = await db.courses.update_one({'id': course_id}, {'$set': update})

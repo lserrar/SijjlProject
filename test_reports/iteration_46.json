@@ -1,0 +1,39 @@
+{
+  "summary": "Tested the fix that lets the admin clear availability dates, plus the customer case (cours-post-avicennisme). Clearing works in the API and in the admin tree modal: null and '' both clear available_date, a date can be set, omitting the field leaves it alone, and the new launch/recruiting checkboxes save and reopen correctly. The site catalogue and /api/site/intervenant/<id> show the course with the chosen professor and no 'date à fixer'. BLOCKER: after `supervisorctl restart backend` (done twice), cours-post-avicennisme.is_launch_catalog goes back to False and the course drops out of /api/catalogue and the site catalogue (21 -> 20 courses). This is caused by Migration v9 (server.py ~4029-4033), which still sets is_launch_catalog=False on this course at every startup and ignores seed_locked. The v15e guard works: the edited course was skipped, and a temporarily unlocked course (cours-poesie, order set to 99) got its v15e value back (order 4, 'v15e: 1 updated'). After restart the date stays empty and scholar_id stays as chosen. PUT /api/admin/modules/{id} ignores available_date because ModuleUpdate has no such field.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "startup seed_data / Migration v9 (server.py ~4029-4033)", "issue": "On every restart it runs db.courses.update_one({'id':'cours-post-avicennisme'}, {'$set': {'is_launch_catalog': False}}) without any check, so the admin's 'Afficher dans la page Catalogue du site' setting is overwritten. Reproduced twice: the admin saves is_launch_catalog=true, the backend restarts, the value is false again and the course is gone from /api/catalogue. This is exactly the customer's case in production.", "priority": "CRITICAL"}
+    ],
+    "minor": [
+      {"endpoint": "PUT /api/admin/modules/{id}", "issue": "ModuleUpdate (server.py ~752) has no available_date field, so {available_date: ...} is silently dropped and the 'same clear behaviour for modules' cannot apply. No module in the DB has available_date at the moment."},
+      {"endpoint": "PUT /api/admin/courses/{id}", "issue": "Picking a professor (scholar_id) does not update the stored scholar_name. In the DB, cours-post-avicennisme still has scholar_name='Meryem Sebti' with scholar_id='sch-saban'. /api/catalogue and /api/courses work out the name from scholar_id, so they are correct, but anything that reads the raw scholar_name (emails/announce, search, SEO) will show the old name."},
+      {"endpoint": "Migration v4 step 4 (server.py ~3789-3797)", "issue": "Bulk is_launch_catalog True/False writes for courses in/out of launch_course_ids also ignore seed_locked. This did not cause a visible diff in preview this time, but it is the same kind of overwrite risk."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "tree.html saveCourse", "issue": "summary/description are only sent when not empty, so the admin cannot clear 'Description courte' or 'Description longue'. Similar 'refuses to clear' complaint, lower priority.", "selector": "[data-testid=modal-course-summary]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter46_admin_clear_dates.py", "/app/test_reports/pytest/iter46.xml"],
+  "action_items": [
+    "Make Migration v9's update of cours-post-avicennisme conditional, e.g. filter {'id':'cours-post-avicennisme','seed_locked':{'$ne':True},'status_locked':{'$ne':True}}, or remove it now that v15e covers it. Then restart and check that is_launch_catalog stays true.",
+    "Look for other unconditional startup writes to is_launch_catalog/available_date/order/recruiting (v4 step 4 ~3789-3797, v4 histoire STRUCTURAL_FIELDS refresh ~3750-3767, lines 3944/3948/3968/4234/4239/4423) and skip seed_locked/status_locked courses.",
+    "Add available_date: Optional[str] to ModuleUpdate if modules are meant to support clearing.",
+    "In admin_update_course, when scholar_id is set, also update scholar_name from db.scholars, and clear it when scholar_id is cleared."
+  ],
+  "critical_code_review_comments": [
+    "admin_update_fields is correct: exclude_unset plus clearing for null/'' on the allow-listed fields.",
+    "The v15e skip on seed_locked/status_locked works, but older migrations (v4/v9) still overwrite the same fields, so the fix is incomplete.",
+    "server.py is 14k+ lines and the startup migrations are not gated, so every restart rewrites data; consider version-gated migrations."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter46_admin_clear_dates.py"],
+  "success_rate": {"backend": "13/14 pytest before restart (module available_date fails); customer-case persistence across restart FAILS", "frontend": "100% (admin modal save/reopen, site catalogue card, /api/site/intervenant/sch-saban)"},
+  "seed_data_creation": "TEST_ course, module and audio were created and deleted by the pytest fixtures (0 left). cours-poesie had seed_locked unset and order set to 99 for one restart to check v15e; startup restored order=4 and seed_locked=True, and it was relocked explicitly. cours-post-avicennisme scholar was changed to sch-saban through the UI, then set back to sch-sebti with is_launch_catalog=true (E1's state). The next restart will flip is_launch_catalog to false again because of the v9 bug.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Snapshot helpers: /tmp/snap.py compares course fields before and after a restart. The public URL is in frontend/.env EXPO_PUBLIC_BACKEND_URL (there is no REACT_APP_BACKEND_URL); the test file falls back to it. The admin UI can be logged into by putting the token in localStorage 'adminToken'. Every v15e course in preview is seed_locked. The Expo route /intervenant/<id> gives 'Unmatched Route' in preview; the website route is /api/site/intervenant/<id>.",
+  "rca of the issue": "Repro: 1) In the admin tree, edit cours-post-avicennisme, empty the date, pick a professor, tick 'Afficher dans la page Catalogue', choose Finalisé, save: OK. 2) sudo supervisorctl restart backend. 3) GET /api/catalogue no longer lists the course and is_launch_catalog is false. Cause: seed_data() Migration v9 (line ~4030) runs on every startup and sets is_launch_catalog False on this course without checking seed_locked. Fix: add the seed_locked/status_locked guard or remove that statement."
+}
