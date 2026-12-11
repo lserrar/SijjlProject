@@ -145,7 +145,6 @@ export default function Tarification() {
             'Accès immédiat à tous les cours dès leur mise en ligne — pour toujours',
             'Tarif Fondateur garanti à vie (jamais d\'augmentation)',
             'Accès anticipé aux nouveaux cours avant tout le monde',
-            'Votre nom dans le générique des cours (optionnel)',
             'Newsletter trimestrielle de Sijill Project',
           ]}
           ctaLabel="Devenir Fondateur"
