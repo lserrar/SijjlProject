@@ -399,26 +399,26 @@ def send_trial_expiration_email(
     price = lambda amount, per: (
         f'<p style="margin:0;font-family:{F_TITLE};font-size:26px;color:{C_GREEN};">{amount}</p>'
         f'<p style="margin:4px 0 0 0;font-family:{F_BODY};font-size:15px;color:{C_MUTED};">{per}</p>')
-    yearly_note = '/an <span style="color:' + C_GREEN + ';">(-25%)</span>'
+    yearly_note = 'par an <span style="color:' + C_GREEN + ';">(soit 10 €/mois)</span>'
     content = (
         em_title(title)
         + em_p(f"Bonjour {em_strong(user_name)},")
         + em_p(message)
         + em_section(
             em_p(em_strong("Continuez à explorer nos contenus :"), margin='0 0 14px 0')
-            + em_list(["Plus de 100 heures de cours audio", "5 cursus complets (Falsafa, Kalām, Sciences islamiques...)",
+            + em_list(["22 cours audio", "7 cursus complets (Falsafa, Kalām, Sciences islamiques...)",
                        "Des professeurs experts reconnus", "Nouveaux contenus ajoutés régulièrement"]))
         + em_eyebrow("Nos offres")
         + f'<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:6px 0 0 0;"><tr>'
-          f'<td width="50%" style="padding:10px 0;">{price("9,99€", "/mois")}</td>'
-          f'<td width="50%" style="padding:10px 0 10px 24px;border-left:1px solid {C_BORDER};">{price("89,99€", yearly_note)}</td>'
+          f'<td width="50%" style="padding:10px 0;">{price("12 €", "par mois")}</td>'
+          f'<td width="50%" style="padding:10px 0 10px 24px;border-left:1px solid {C_BORDER};">{price("120 €", yearly_note)}</td>'
           f'</tr></table>'
-        + em_button("https://sijillproject.com/pages/abonnement.html", "S'abonner maintenant")
+        + em_button("https://sijillproject.com/tarification", "S'abonner maintenant")
         + em_p(f"Des questions ? Contactez-nous à {em_link('mailto:contact@sijillproject.com', 'contact@sijillproject.com')}",
                muted=True, size=15, margin='26px 0 0 0')
     )
 
     html = get_base_template(content, "Essai gratuit - Sijill")
-    text = f"Bonjour {user_name}, votre essai gratuit Sijill se termine. Abonnez-vous sur sijillproject.com/pages/abonnement.html"
+    text = f"Bonjour {user_name}, votre essai gratuit Sijill se termine. Abonnez-vous sur https://sijillproject.com/tarification"
 
     return send_email(user_email, user_name, subject, html, text)
