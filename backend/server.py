@@ -6817,6 +6817,33 @@ async def admin_send_campaign(body: CampaignRequest, request: Request):
         db, kind='promotion', pref_key='promotions', subject=body.subject, html_body=html_body, meta={}, created_by=admin['email'])
 
 
+@api_router.get("/admin/emails/templates")
+async def admin_email_templates(request: Request):
+    admin = await require_admin(request)
+    return [{'key': k, 'label': lbl, 'subject': sub} for k, lbl, sub, _ in notifications.build_samples(admin.get('name') or 'Loubna')]
+
+
+@api_router.get("/admin/emails/templates/{key}", response_class=HTMLResponse)
+async def admin_email_template_preview(key: str, request: Request):
+    admin = await require_admin(request)
+    for k, _, _, body in notifications.build_samples(admin.get('name') or 'Loubna'):
+        if k == key:
+            return HTMLResponse(body)
+    raise HTTPException(404, "Modèle inconnu")
+
+
+@api_router.post("/admin/emails/templates/test-all")
+async def admin_email_templates_test_all(request: Request):
+    """Send one sample of every email type to the admin (subject prefixed [TEST])."""
+    admin = await require_admin(request)
+    results = []
+    for k, lbl, sub, body in notifications.build_samples(admin.get('name') or 'Loubna'):
+        res = await asyncio.to_thread(smtp_send_email, admin['email'], admin.get('name') or '', f"[TEST] {sub}", body)
+        results.append({'key': k, 'label': lbl, 'success': bool(res.get('success')), 'error': res.get('error')})
+        await asyncio.sleep(0.3)
+    return {'sent_to': admin['email'], 'results': results}
+
+
 @api_router.get("/admin/emails/campaigns")
 async def admin_list_campaigns(request: Request):
     await require_admin(request)

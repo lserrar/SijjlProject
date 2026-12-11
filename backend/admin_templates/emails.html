@@ -57,6 +57,13 @@
             <div class="em-aud" id="audience" data-testid="email-audience"></div>
             <p class="hint" style="margin:0;">Les annonces « Nouveau cours » et « Nouveaux épisodes » se déclenchent depuis le <a href="/api/admin-panel/tree" style="color:var(--brand-primary);">Catalogue</a>. Les rappels d'abonnement (renouvellement annuel, échec de paiement) partent automatiquement.</p>
         </div>
+        <div class="em-card" style="margin-bottom:24px;" data-testid="email-templates">
+            <h2>Modèles d'emails</h2>
+            <p class="hint">Aperçu de chaque email envoyé par le site (données d'exemple). Le bouton envoie un exemplaire de chacun à votre adresse.</p>
+            <div id="tplList" style="display:flex;flex-direction:column;gap:6px;margin-bottom:16px;"></div>
+            <button class="btn btn-secondary" onclick="testAllTemplates()" data-testid="templates-test-all-btn"><i class="fas fa-vial"></i> Envoyer un test de chaque modèle</button>
+            <div class="em-msg" id="tplMsg" data-testid="templates-msg"></div>
+        </div>
         <div class="em-card">
             <h2>Historique des envois</h2>
             <table class="em-hist"><thead><tr><th>Date</th><th>Type</th><th>Objet</th><th>Envoyés</th></tr></thead>
@@ -116,6 +123,31 @@ async function sendCampaign(test) {
     } catch (e) { msg.style.color = 'var(--danger)'; msg.textContent = e.message; }
 }
 
+async function loadTemplates() {
+    const list = await api('/admin/emails/templates');
+    document.getElementById('tplList').innerHTML = list.map(t => `<a href="#" onclick="previewTemplate('${t.key}');return false;" style="color:var(--text-secondary);font-size:13px;text-decoration:none;" data-testid="template-preview-${t.key}"><i class="fas fa-eye" style="color:var(--brand-primary);margin-right:8px;"></i>${esc(t.label)} <span style="color:var(--text-muted)">— ${esc(t.subject)}</span></a>`).join('');
+}
+
+async function previewTemplate(key) {
+    const win = window.open('', '_blank');
+    const r = await fetch(`/api/admin/emails/templates/${key}`, { headers: H });
+    const html = await r.text();
+    win.document.open(); win.document.write(html); win.document.close();
+}
+
+async function testAllTemplates() {
+    const msg = document.getElementById('tplMsg');
+    msg.style.color = 'var(--text-muted)'; msg.textContent = 'Envoi des modèles…';
+    try {
+        const r = await api('/admin/emails/templates/test-all', { method: 'POST' });
+        const ok = r.results.filter(x => x.success).length;
+        const ko = r.results.filter(x => !x.success);
+        msg.style.color = ko.length ? 'var(--danger)' : 'var(--brand-primary)';
+        msg.innerHTML = `${ok}/${r.results.length} emails envoyés à ${esc(r.sent_to)}.` + (ko.length ? `<br>Échec : ${esc(ko[0].error || '')}` : ' Vérifiez votre boîte (et les spams).');
+    } catch (e) { msg.style.color = 'var(--danger)'; msg.textContent = e.message; }
+}
+
+loadTemplates();
 loadAll().catch(e => { document.getElementById('history').innerHTML = `<tr><td colspan="4" style="color:var(--danger)">${esc(e.message)}</td></tr>`; });
 </script>
 {% endblock %}
