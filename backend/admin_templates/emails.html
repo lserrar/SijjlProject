@@ -137,6 +137,8 @@ async function previewTemplate(key) {
 
 async function testAllTemplates() {
     const msg = document.getElementById('tplMsg');
+    const btn = document.querySelector('[data-testid=templates-test-all-btn]');
+    btn.disabled = true;
     msg.style.color = 'var(--text-muted)'; msg.textContent = 'Envoi des modèles…';
     try {
         const r = await api('/admin/emails/templates/test-all', { method: 'POST' });
@@ -145,6 +147,7 @@ async function testAllTemplates() {
         msg.style.color = ko.length ? 'var(--danger)' : 'var(--brand-primary)';
         msg.innerHTML = `${ok}/${r.results.length} emails envoyés à ${esc(r.sent_to)}.` + (ko.length ? `<br>Échec : ${esc(ko[0].error || '')}` : ' Vérifiez votre boîte (et les spams).');
     } catch (e) { msg.style.color = 'var(--danger)'; msg.textContent = e.message; }
+    finally { btn.disabled = false; }
 }
 
 loadTemplates();

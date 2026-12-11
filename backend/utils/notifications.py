@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime, timezone
 
 from utils.email_service import (
-    send_email, get_base_template, em_title, em_p, em_button, em_link, em_section,
+    send_email, get_base_template, DEFAULT_FOOTER_NOTE, em_title, em_p, em_button, em_link, em_section,
     C_GREEN, C_MUTED, C_TEXT, F_TITLE, F_BODY,
 )
 
@@ -21,7 +21,8 @@ PREF_DEFAULTS = {'new_courses': True, 'new_episodes': True, 'subscription_remind
 def render_email(heading: str, body_html: str, cta_label: str = '', cta_url: str = '') -> str:
     button = em_button(cta_url, html.escape(cta_label)) if cta_label and cta_url else ''
     footer = ("Vous recevez cet email car vous êtes inscrit·e sur Sijill Project. "
-              + em_link(f"{SITE_URL}/mon-compte", "Gérer mes préférences d'emails"))
+              + em_link(f"{SITE_URL}/mon-compte", "Gérer mes préférences d'emails")
+              + "<br>" + DEFAULT_FOOTER_NOTE)
     return get_base_template(em_title(html.escape(heading)) + body_html + button, heading, footer_note=footer)
 
 

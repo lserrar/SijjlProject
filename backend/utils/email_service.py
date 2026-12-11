@@ -270,7 +270,7 @@ def send_referral_signup_notification(
         + em_p(f"Bonjour {em_strong(referrer_name)},")
         + em_p(f"{em_strong(referee_name, green=True)} vient de s'inscrire sur Sijill grâce à votre code de parrainage !")
         + em_section(
-            em_eyebrow("Prochaine étape")
+            em_p(em_strong("Prochaine étape :"), margin='0 0 10px 0')
             + em_p(f"Dès que {referee_name} souscrira à un abonnement, vous recevrez automatiquement {em_strong('1 mois gratuit', green=True)} en récompense !"))
         + em_p("Continuez à partager votre code pour gagner encore plus de mois gratuits.", muted=True, size=16)
     )

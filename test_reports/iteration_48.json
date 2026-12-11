@@ -1,0 +1,39 @@
+{
+  "summary": "Tested the email redesign and the new 'Modèles d'emails' admin card. Backend: 20/20 pytest pass. All 13 templates are listed and need admin rights (401/403 without). Each preview has the Google Fonts link, color-scheme dark meta tags and the @media max-width:620px rules. None contain linear-gradient, border-radius, flex or grid. Each has the linked 230px logo with alt 'SIJILL PROJECT.' and the copyright line, and each is 4-7.6 KB. Unknown key returns 404. The logo PNG returns 200 image/png at 923x90. Regressions OK: campaign test:true returns 400 'Échec de l'envoi', campaigns and audience return 200. Text check: I rendered the previous git version (c92309ee^) with the same sample data and compared visible text word by word for all 13 templates. Subjects are identical and the body text is identical, apart from the expected '•'->'—' and the logo replacing the 'SIJILL / PROJECT' text, plus 3 small deviations listed below. Visual: rendered 6 templates at 1200px and 390px. Dark layout, logo top-left (230px, 200px on mobile), Cinzel 32px titles, Cinzel and EB Garamond load, green square buttons, green '—' dashes, no horizontal overflow on mobile. Admin UI (public URL): 13 template-preview links, a click opens the preview in a new tab (logo present), and the test button shows '0/13 emails envoyés à loubna.serrar@gmail.com. Échec : Authentication failed' with no crash.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "notifications.render_email (new_course, new_episodes, promotion, renewal, payment_failed)", "issue": "TEXT CHANGE: the old layout showed BOTH the preferences note and the line 'Cet email a été envoyé automatiquement. Merci de ne pas y répondre.' in these emails. The new render_email passes footer_note=prefs text, which replaces the default line, so 'Cet email a été envoyé automatiquement…' no longer appears in the 5 notification emails. The user asked for no text changes. Fix: footer_note = DEFAULT_FOOTER_NOTE + '<br>' + prefs text, or put the two lines in separate paragraphs."},
+      {"endpoint": "send_referral_signup_notification", "issue": "TEXT CHANGE: the old label was 'Prochaine étape :' (with a colon). The new eyebrow reads 'Prochaine étape' without the colon. Trivial, but it is a text change."},
+      {"endpoint": "get_base_template footer", "issue": "Order changed: the old footer put the copyright first and the 'Cet email…' note second. The new one puts the note first and the copyright last. The spec ('copyright … above a #222 rule') is ambiguous, so the user should confirm the order."},
+      {"endpoint": "https://sijillproject.com/api/site/email/logo-sijill.png", "issue": "Currently returns 404 on production, so the logo will be broken (alt text shows) until this build is deployed. Do not send real emails before deploying."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "admin emails.html testAllTemplates", "issue": "The button is not disabled while 13 sequential SMTP sends run, about 15-40s. A double-click sends every template twice.", "selector": "[data-testid=templates-test-all-btn]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "All emails footer", "issues": ["The copyright #555049 on #0A0A0A has very low contrast (about 2.5:1). This matches the spec, but it is hard to read at 10px."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter48_email_templates.py", "/app/backend/tests/iter48_email_text_diff.py", "/app/test_reports/pytest/iter48_results.xml"],
+  "action_items": [
+    "Restore 'Cet email a été envoyé automatiquement. Merci de ne pas y répondre.' in the 5 notification emails (render_email footer_note currently replaces it), or confirm with the user that dropping it is OK.",
+    "Optional: restore the colon in 'Prochaine étape :' (referral_signup).",
+    "Optional: disable templates-test-all-btn while the request is pending.",
+    "Deploy before relying on the logo URL (it is 404 on sijillproject.com now)."
+  ],
+  "critical_code_review_comments": [
+    "CAPTURE contextvar in build_samples works correctly because the samples run synchronously in the request context. Real sends are unaffected (default None).",
+    "<title>{title}</title> in get_base_template takes the raw heading (not HTML-escaped) for campaign emails. An admin-entered title containing '<' could break the head. Low risk because only admins can enter it.",
+    "send_payment_failed still ignores user preferences. This is unchanged from before and probably intended for a transactional email."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter48_email_templates.py", "/app/backend/tests/iter48_email_text_diff.py"],
+  "success_rate": {"backend": "100% (20/20)", "frontend": "100%"},
+  "seed_data_creation": "None. The test-all and campaign test:true calls target only the admin's own address, and SMTP fails in preview, so nothing was sent. No campaigns were created.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run 'python3 backend/tests/iter48_email_text_diff.py' to diff the visible text of the old (c92309ee^) and current templates. Use EXPO_PUBLIC_BACKEND_URL from frontend/.env as the public URL (there is no REACT_APP_BACKEND_URL). SMTP 535 in preview is expected."
+}

@@ -33,6 +33,10 @@
 - Migrations de démarrage (v4 step 4, v9, v15e + obsolètes) ignorent les cours seed_locked/status_locked (= modifiés dans l'admin).
 - Modale arborescence : cases « Afficher dans la page Catalogue » (is_launch_catalog) et « Intervenant à recruter » ; résumé/description effaçables. Tests iteration_46/47.
 
+## Emails à la charte du site (déc. 2026)
+- utils/email_service.py : helpers em_* (titre Cinzel, texte EB Garamond 18px, bouton vert carré, listes « — », sections à filets #222), get_base_template (fond #0A0A0A, carte 600px bordure #222, logo PNG https://sijillproject.com/api/site/email/logo-sijill.png copié dans website-react/public/email/, meta color-scheme dark, @media 620px). Textes inchangés.
+- Admin → Emails → « Modèles d'emails » : aperçu des 13 modèles + « Envoyer un test de chaque modèle » (GET /api/admin/emails/templates, /templates/{key}, POST /templates/test-all ; capture via contextvar CAPTURE dans send_email). Tests iteration_48.
+
 ## Problème original
 Plateforme e-learning d'études islamiques "Sijill Project" avec :
 - **Site principal** : `sijillproject.com` (React/Vite)
