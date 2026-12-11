@@ -10886,6 +10886,15 @@ async def admin_toggle_scholar(scholar_id: str, request: Request):
 async def admin_list_users(request: Request):
     await require_admin(request)
     users = await db.users.find({}, {'_id': 0, 'password_hash': 0}).to_list(500)
+    subs = {}
+    async for sd in db.subscriptions.find({}, {'_id': 0}).sort('created_at', 1):
+        subs[sd['user_id']] = sd  # latest wins
+    for u in users:
+        sd = subs.get(u.get('user_id'))
+        if sd:
+            u['stripe_sub'] = {k: sd.get(k) for k in (
+                'plan_id', 'interval', 'status', 'yearly_upfront', 'paid_invoices_count', 'commitment_months',
+                'commitment_min_end', 'current_period_end', 'cancel_at_period_end', 'next_payment_attempt')}
     return users
 
 @api_router.get("/admin/kpis")

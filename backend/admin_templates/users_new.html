@@ -109,6 +109,23 @@ function formatDate(dateStr) {
     return new Date(dateStr).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+const PLAN_NAMES = { founder_monthly: 'Founder mensuel', founder_yearly: 'Founder annuel', standard_monthly: 'Standard mensuel', standard_yearly: 'Standard annuel' };
+
+// Stripe subscription: commitment progress + next payment instead of a bare 1-month expiry.
+function stripeSubInfo(sd) {
+    if (!sd || !['active', 'trialing', 'past_due'].includes(sd.status)) return null;
+    const yearly = sd.yearly_upfront || sd.interval === 'year';
+    const required = sd.commitment_months || 12;
+    const paid = Math.min(sd.paid_invoices_count || 0, required);
+    const notes = [];
+    if (!yearly) notes.push(`Engagement ${paid}/${required} mois` + (sd.commitment_min_end ? ` · jusqu'au ${formatDate(sd.commitment_min_end)}` : ''));
+    let badge = 'badge-subscription';
+    if (sd.status === 'past_due') { badge = 'badge-expired'; notes.unshift('⚠ Paiement en retard'); }
+    if (sd.cancel_at_period_end) notes.unshift('Résiliation programmée');
+    const nextLabel = sd.cancel_at_period_end ? "Fin d'accès le" : (yearly ? 'Renouvellement le' : 'Prochain prélèvement le');
+    return { label: PLAN_NAMES[sd.plan_id] || sd.plan_id, badge, notes, nextLabel, next: sd.current_period_end };
+}
+
 function getSubscriptionStatus(user) {
     const now = new Date();
     
@@ -162,7 +179,7 @@ function renderUsers(data) {
     }
     document.getElementById('usersTable').innerHTML = `
         <table>
-            <thead><tr><th>Utilisateur</th><th>Rôle</th><th>Abonnement</th><th>Expiration</th><th>Inscription</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Utilisateur</th><th>Rôle</th><th>Abonnement</th><th>Échéance</th><th>Inscription</th><th>Actions</th></tr></thead>
             <tbody>
                 ${data.map(u => {
                     const status = getSubscriptionStatus(u);
@@ -190,8 +207,11 @@ function renderUsers(data) {
                             </div>
                         </td>
                         <td><span class="badge ${u.role === 'admin' ? 'badge-admin' : 'badge-user'}">${u.role === 'admin' ? 'Admin' : 'Utilisateur'}</span></td>
+                        ${(() => { const si = stripeSubInfo(u.stripe_sub); return si ? `
+                        <td><span class="badge ${si.badge}" data-testid="user-plan-${u.user_id}">${si.label}</span>${si.notes.map(n => `<div class="table-cell-subtext" style="margin-top:4px;">${n}</div>`).join('')}</td>
+                        <td data-testid="user-next-${u.user_id}"><div class="table-cell-subtext">${si.nextLabel}</div>${formatDate(si.next)}</td>` : `
                         <td><span class="badge ${status.badge}">${status.label}</span></td>
-                        <td><span style="color: ${expiresClass === 'expired' ? 'var(--danger)' : expiresClass === 'expiring' ? 'var(--warning)' : 'inherit'}">${expiresDisplay}</span></td>
+                        <td><span style="color: ${expiresClass === 'expired' ? 'var(--danger)' : expiresClass === 'expiring' ? 'var(--warning)' : 'inherit'}">${expiresDisplay}</span></td>`; })()}
                         <td>${formatDate(u.created_at)}</td>
                         <td>
                             <div class="actions">
@@ -217,8 +237,15 @@ function openSubscriptionModal(userId) {
     document.getElementById('modalUserId').value = userId;
     document.getElementById('modalUserEmail').textContent = user.email;
     document.getElementById('modalCurrentStatus').textContent = status.label;
-    
-    if (status.expires) {
+    const si = stripeSubInfo(user.stripe_sub);
+    const expLabel = document.querySelector('#modalExpiresContainer .user-detail-label');
+    if (si) {
+        document.getElementById('modalCurrentStatus').textContent = [si.label, ...si.notes].join(' · ');
+        expLabel.textContent = si.nextLabel;
+        document.getElementById('modalExpiresContainer').style.display = 'block';
+        document.getElementById('modalExpires').textContent = formatDate(si.next);
+    } else if (status.expires) {
+        expLabel.textContent = 'Expire le';
         document.getElementById('modalExpiresContainer').style.display = 'block';
         document.getElementById('modalExpires').textContent = formatDate(status.expires);
     } else {
